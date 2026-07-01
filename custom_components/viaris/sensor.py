@@ -1065,12 +1065,18 @@ class ViarisSensorRt(ViarisEntity, SensorEntity):
                         entity.entity_id
                         == f"number.{self.serial_number.lower()}_period_rt"
                     ):
-                        period_value = entity.state
+                        if entity.native_value is None:
+                            time.sleep(1)
+                            continue
+                        period_value = entity.native_value
                     elif (
                         entity.entity_id
                         == f"number.{self.serial_number.lower()}_timeout_rt"
                     ):
-                        timeout_value = entity.state
+                        if entity.native_value is None:
+                            time.sleep(1)
+                            continue
+                        timeout_value = entity.native_value
                 value = {
                     "idTrans": 0,
                     "data": {

@@ -1,5 +1,6 @@
 """Button support for viaris."""
 from __future__ import annotations
+from dataclasses import dataclass
 
 import logging
 
@@ -22,7 +23,7 @@ from .number import numbers_buffer
 
 _LOGGER = logging.getLogger(__name__)
 
-
+@dataclass
 class ViarisrButtonEntityDescription(ViarisEntityDescription, ButtonEntityDescription):
     """Button entity description for viaris."""
 
