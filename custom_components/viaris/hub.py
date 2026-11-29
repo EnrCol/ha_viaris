@@ -42,6 +42,9 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 KEEPALIVE_INTERVAL = timedelta(seconds=2)
+# While waiting for the boot data, ask again this often: during Home Assistant
+# startup the first answer can arrive before the subscription is active.
+BOOT_RETRY_SECONDS = 3
 
 
 def signal_update(serial: str, source: str) -> str:
@@ -134,12 +137,28 @@ class ViarisHub:
             self._unsubs.pop()()
 
     async def async_wait_boot(self, timeout: float) -> bool:
-        """Wait until the charger answered with its boot data."""
-        try:
-            await asyncio.wait_for(self._boot_event.wait(), timeout)
-        except TimeoutError:
-            return False
-        return True
+        """Wait until the charger answered with its boot data.
+
+        The request is repeated every BOOT_RETRY_SECONDS: an answer that
+        arrives before the subscription is active would otherwise be lost
+        and the setup would wait for the whole timeout.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while True:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                return False
+            try:
+                await asyncio.wait_for(
+                    self._boot_event.wait(), min(BOOT_RETRY_SECONDS, remaining)
+                )
+            except TimeoutError:
+                if deadline - loop.time() > 0:
+                    _LOGGER.debug("No boot data from %s yet, asking again", self.serial)
+                    await self.async_request_static_data()
+                continue
+            return True
 
     # ------------------------------------------------------------------
     # Requests to the charger
