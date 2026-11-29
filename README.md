@@ -20,7 +20,8 @@ integration without breaking automations or dashboards, and fixes several proble
   *unknown* after every restart.
 - **The current setting shows the value set on the charger**, survives restarts and is sent again after a
   charger reboot (the charger otherwise restarts at 32 A).
-- Setup waits for the charger and retries if it does not answer.
+- Setup waits for the charger and retries if it does not answer. While waiting, the boot request is sent
+  again every 3 s, so an answer lost during Home Assistant startup no longer delays setup by 20 s.
 
 **Cleaner entity list**
 - Connector 2 entities only on COMBIPLUS or with a Schuko socket; the Ethernet sensor only with the Ethernet

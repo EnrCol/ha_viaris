@@ -216,6 +216,25 @@ async def test_no_answer_retries(hass: HomeAssistant, mqtt_mock) -> None:
     assert entry.state.name == "SETUP_RETRY"
 
 
+async def test_boot_request_repeated(hass: HomeAssistant, mqtt_mock) -> None:
+    """A lost boot answer is asked again instead of waiting for the timeout."""
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id=SERIAL, data={"serial_number": SERIAL},
+    )
+    entry.add_to_hass(hass)
+    with patch("custom_components.viaris.hub.BOOT_RETRY_SECONDS", 0.05):
+        task = hass.async_create_task(hass.config_entries.async_setup(entry.entry_id))
+        await asyncio.sleep(0.2)
+        boot_requests = [
+            c for c in mqtt_mock.async_publish.call_args_list
+            if c[0][0] == f"{BASE}/get/0/{SERIAL}/boot/sys"
+        ]
+        assert len(boot_requests) >= 2
+        _fire(hass, f"{STAT}/boot/sys", BOOT)
+        assert await task
+    assert entry.state.name == "LOADED"
+
+
 # ---------------------------------------------------------------- 0.5.0
 async def test_new_sensors(hass: HomeAssistant, mqtt_mock) -> None:
     """Per-phase values, phases in use, session and binary sensors."""
