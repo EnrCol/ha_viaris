@@ -208,3 +208,119 @@ async def test_no_answer_retries(hass: HomeAssistant, mqtt_mock) -> None:
     with patch("custom_components.viaris.BOOT_WAIT_SECONDS", 0.1):
         assert not await hass.config_entries.async_setup(entry.entry_id)
     assert entry.state.name == "SETUP_RETRY"
+
+
+# ---------------------------------------------------------------- 0.5.0
+async def test_new_sensors(hass: HomeAssistant, mqtt_mock) -> None:
+    """Per-phase values, phases in use, session and binary sensors."""
+    await _setup(hass, mqtt_mock)
+    _fire(hass, f"{STAT}/streamrt/modulator", RT)
+    await hass.async_block_till_done()
+
+    assert hass.states.get(f"sensor.{PREFIX}_grid_power_l2").state == "1924.0"
+    assert hass.states.get(f"sensor.{PREFIX}_grid_current_l1").state == "3.84"
+    assert hass.states.get(f"sensor.{PREFIX}_phases_in_use").state == "1"
+    assert hass.states.get(f"sensor.{PREFIX}_session_energy").state == "6.716"
+    assert hass.states.get(f"sensor.{PREFIX}_session_start").state.startswith("2026-")
+    assert hass.states.get(f"binary_sensor.{PREFIX}_plugged_conn1").state == "on"
+    assert hass.states.get(f"binary_sensor.{PREFIX}_charging_conn1").state == "on"
+    assert hass.states.get(f"binary_sensor.{PREFIX}_error_conn1").state == "off"
+    # Disabled by default
+    assert hass.states.get(f"sensor.{PREFIX}_ev_power_l1") is None
+
+
+async def test_phases_from_currents(hass: HomeAssistant, mqtt_mock) -> None:
+    """Three phases carrying current -> 3 phases in use."""
+    await _setup(hass, mqtt_mock)
+    frame = _rt()
+    frame["data"]["elements"][0]["now"]["current"] = [5946, 5974, 5945]
+    _fire(hass, f"{STAT}/streamrt/modulator", frame)
+    await hass.async_block_till_done()
+    assert hass.states.get(f"sensor.{PREFIX}_phases_in_use").state == "3"
+    assert hass.states.get(f"sensor.{PREFIX}_ev_current_l3").state == "5.95"
+
+
+async def test_no_select_without_host(hass: HomeAssistant, mqtt_mock) -> None:
+    """The phase selector exists only when the web address is configured."""
+    await _setup(hass, mqtt_mock)
+    assert hass.states.get(f"select.{PREFIX}_phase_mode") is None
+
+
+async def _setup_with_host(hass: HomeAssistant) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id=SERIAL, data={"serial_number": SERIAL},
+        options={"host": "192.0.2.10", "phase_threshold_w": 5000},
+        title=f"Viaris {SERIAL}",
+    )
+    entry.add_to_hass(hass)
+    task = hass.async_create_task(hass.config_entries.async_setup(entry.entry_id))
+    await asyncio.sleep(0.1)
+    _fire(hass, f"{STAT}/boot/sys", BOOT)
+    assert await task
+    await hass.async_block_till_done()
+    return entry
+
+
+MODULATOR_CFG = {
+    "uid": 22,
+    "cfg": {
+        "limitPower": 6500, "limitPowerByPhase": [6000, 6000, 6000],
+        "switchEnabled": True, "unswitchCurrent": 26000,
+    },
+}
+
+
+async def test_phase_mode_select(hass: HomeAssistant, mqtt_mock, aioclient_mock) -> None:
+    """Read the mode, refuse changes while charging, write when idle."""
+    url = "http://192.0.2.10/modules/modulator"
+    aioclient_mock.get(f"{url}?level=cfg", json=MODULATOR_CFG)
+    aioclient_mock.put(url, json={})
+    await _setup_with_host(hass)
+    entity_id = f"select.{PREFIX}_phase_mode"
+    state = hass.states.get(entity_id)
+    assert state.state == "auto"
+    assert state.attributes["switching_threshold_w"] == 5980
+
+    # Charging (fixture state 5): refused
+    _fire(hass, f"{STAT}/streamrt/modulator", RT)
+    await hass.async_block_till_done()
+    import pytest
+    from homeassistant.exceptions import HomeAssistantError
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            "select", "select_option", {"entity_id": entity_id, "option": "single_phase"},
+            blocking=True,
+        )
+
+    # Disconnected: written
+    idle = _rt()
+    idle["data"]["elements"][0]["state"] = 1
+    _fire(hass, f"{STAT}/streamrt/modulator", idle)
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": entity_id, "option": "auto"}, blocking=True,
+    )
+    puts = [c for c in aioclient_mock.mock_calls if c[0] == "PUT"]
+    method, _url, data = puts[-1][:3]
+    assert data == {
+        "limitPower": 6500, "limitPowerByPhase": [6000, 6000, 6000],
+        "switchEnabled": True, "unswitchCurrent": 21739,
+    }
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": entity_id, "option": "three_phase"}, blocking=True,
+    )
+    puts = [c for c in aioclient_mock.mock_calls if c[0] == "PUT"]
+    assert puts[-1][2]["switchEnabled"] is False
+    assert hass.states.get(entity_id).state == "three_phase"
+
+
+async def test_options_flow(hass: HomeAssistant, mqtt_mock) -> None:
+    """Options store host and threshold and keep the real-time options."""
+    entry = await _setup(hass, mqtt_mock)
+    hass.config_entries.async_update_entry(entry, options={"rt_period": 3})
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], user_input={"host": " 192.0.2.10 ", "phase_threshold_w": 5000}
+    )
+    assert result["type"] == "create_entry"
+    assert entry.options == {"rt_period": 3, "host": "192.0.2.10", "phase_threshold_w": 5000}

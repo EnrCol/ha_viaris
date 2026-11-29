@@ -25,6 +25,7 @@ class ViarisEntity(Entity):
     """
 
     _sources: tuple[str, ...] = ()
+    _attr_has_entity_name = True
     entity_description: ViarisEntityDescription
 
     def __init__(self, hub: ViarisHub, description: ViarisEntityDescription) -> None:

@@ -38,7 +38,6 @@ class ViarisSwitchEntityDescription(ViarisEntityDescription, SwitchEntityDescrip
 SWITCHES: tuple[ViarisSwitchEntityDescription, ...] = (
     ViarisSwitchEntityDescription(
         key=START_STOP_CONN1_KEY,
-        name="Start connector 1 charging",
         translation_key="start_stop_con1",
         entity_category=EntityCategory.CONFIG,
         icon="mdi:flash",
@@ -46,7 +45,6 @@ SWITCHES: tuple[ViarisSwitchEntityDescription, ...] = (
     ),
     ViarisSwitchEntityDescription(
         key=START_STOP_CONN2_KEY,
-        name="Start connector 2 charging",
         translation_key="start_stop_con2",
         entity_category=EntityCategory.CONFIG,
         icon="mdi:flash",

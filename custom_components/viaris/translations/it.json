@@ -1,0 +1,277 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Il dispositivo è già configurato",
+      "invalid_discovery_info": "Dati di rilevamento non validi"
+    },
+    "error": {
+      "cannot_connect": "Connessione non riuscita",
+      "invalid_auth": "Autenticazione non valida",
+      "unknown": "Errore imprevisto",
+      "invalid_serial": "Numero di serie non corretto",
+      "invalid_serial_length": "Lunghezza del numero di serie non corretta"
+    },
+    "flow_title": "{name}",
+    "step": {
+      "discovery_confirm": {
+        "description": "Vuoi configurare l'integrazione Viaris per la wallbox {serial}?"
+      },
+      "user": {
+        "description": "Inserisci il numero di serie della wallbox, in maiuscolo",
+        "data": {
+          "serial_number": "Numero di serie"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "status_con1": {
+        "name": "Stato connettore 1"
+      },
+      "status_con2": {
+        "name": "Stato connettore 2"
+      },
+      "active_en_con1": {
+        "name": "Energia attiva connettore 1"
+      },
+      "active_en_con2": {
+        "name": "Energia attiva connettore 2"
+      },
+      "reactive_en_con1": {
+        "name": "Energia reattiva connettore 1"
+      },
+      "reactive_en_con2": {
+        "name": "Energia reattiva connettore 2"
+      },
+      "evse_power": {
+        "name": "Potenza di ricarica"
+      },
+      "total_current": {
+        "name": "Corrente totale"
+      },
+      "home_power": {
+        "name": "Potenza casa"
+      },
+      "total_power": {
+        "name": "Potenza rete (contatore principale)"
+      },
+      "fv_power": {
+        "name": "Potenza solare e batteria"
+      },
+      "secondary_meter": {
+        "name": "Contatore secondario rilevato"
+      },
+      "main_meter": {
+        "name": "Contatore principale rilevato"
+      },
+      "overload": {
+        "name": "Sovraccarico relativo"
+      },
+      "active_pw_con1": {
+        "name": "Potenza attiva connettore 1"
+      },
+      "active_pw_con2": {
+        "name": "Potenza attiva connettore 2"
+      },
+      "reactive_pw_con1": {
+        "name": "Potenza reattiva connettore 1"
+      },
+      "reactive_pw_con2": {
+        "name": "Potenza reattiva connettore 2"
+      },
+      "current_max_pw": {
+        "name": "Potenza massima attuale"
+      },
+      "grid_pw": {
+        "name": "Potenza rete (solare)"
+      },
+      "user_con1": {
+        "name": "Utente connettore 1"
+      },
+      "user_con2": {
+        "name": "Utente connettore 2"
+      },
+      "fw_app": {
+        "name": "Versione firmware applicazione"
+      },
+      "hd_version": {
+        "name": "Versione hardware"
+      },
+      "fw_pw_version": {
+        "name": "Versione firmware potenza"
+      },
+      "hd_pot_version": {
+        "name": "Versione hardware potenza"
+      },
+      "fw_cortex_version": {
+        "name": "Versione firmware cortex"
+      },
+      "schuko_present": {
+        "name": "Presa Schuko presente"
+      },
+      "rfid": {
+        "name": "RFID disponibile"
+      },
+      "ethernet": {
+        "name": "Ethernet disponibile"
+      },
+      "spl": {
+        "name": "SPL disponibile"
+      },
+      "ocpp": {
+        "name": "OCPP disponibile"
+      },
+      "modbus": {
+        "name": "Modbus disponibile"
+      },
+      "solar": {
+        "name": "Solare disponibile"
+      },
+      "serial_number": {
+        "name": "Numero di serie"
+      },
+      "model": {
+        "name": "Modello"
+      },
+      "mac": {
+        "name": "MAC"
+      },
+      "max_power": {
+        "name": "Potenza massima"
+      },
+      "limit_power": {
+        "name": "Potenza contrattuale"
+      },
+      "selector_power": {
+        "name": "Potenza selettore"
+      },
+      "keep_alive": {
+        "name": "MQTT keep alive"
+      },
+      "port": {
+        "name": "Porta MQTT"
+      },
+      "qos": {
+        "name": "QoS MQTT"
+      },
+      "client": {
+        "name": "ID client MQTT"
+      },
+      "user": {
+        "name": "Utente MQTT"
+      },
+      "ping": {
+        "name": "Intervallo ping MQTT"
+      },
+      "url": {
+        "name": "Broker MQTT"
+      },
+      "grid_power_l1": {
+        "name": "Potenza rete L1"
+      },
+      "grid_power_l2": {
+        "name": "Potenza rete L2"
+      },
+      "grid_power_l3": {
+        "name": "Potenza rete L3"
+      },
+      "grid_current_l1": {
+        "name": "Corrente rete L1"
+      },
+      "grid_current_l2": {
+        "name": "Corrente rete L2"
+      },
+      "grid_current_l3": {
+        "name": "Corrente rete L3"
+      },
+      "ev_current_l1": {
+        "name": "Corrente ricarica L1"
+      },
+      "ev_current_l2": {
+        "name": "Corrente ricarica L2"
+      },
+      "ev_current_l3": {
+        "name": "Corrente ricarica L3"
+      },
+      "ev_power_l1": {
+        "name": "Potenza ricarica L1"
+      },
+      "ev_power_l2": {
+        "name": "Potenza ricarica L2"
+      },
+      "ev_power_l3": {
+        "name": "Potenza ricarica L3"
+      },
+      "phases_in_use": {
+        "name": "Fasi in uso"
+      },
+      "session_energy": {
+        "name": "Energia sessione"
+      },
+      "session_start": {
+        "name": "Inizio sessione"
+      }
+    },
+    "binary_sensor": {
+      "plugged_conn1": {
+        "name": "Auto collegata"
+      },
+      "charging_conn1": {
+        "name": "In carica"
+      },
+      "error_conn1": {
+        "name": "Errore wallbox"
+      }
+    },
+    "switch": {
+      "start_stop_con1": {
+        "name": "Ricarica connettore 1"
+      },
+      "start_stop_con2": {
+        "name": "Ricarica connettore 2"
+      }
+    },
+    "number": {
+      "curr_lim_conn1": {
+        "name": "Limite corrente connettore 1"
+      },
+      "curr_lim_conn2": {
+        "name": "Limite corrente connettore 2"
+      },
+      "period_rt": {
+        "name": "Periodo dati in tempo reale"
+      },
+      "timeout_rt": {
+        "name": "Timeout dati in tempo reale"
+      }
+    },
+    "button": {
+      "send_cfg_rt": {
+        "name": "Aggiorna dati"
+      }
+    },
+    "select": {
+      "phase_mode": {
+        "name": "Modalità fasi",
+        "state": {
+          "auto": "Automatica",
+          "single_phase": "Solo monofase",
+          "three_phase": "Solo trifase"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opzioni Viaris",
+        "description": "Facoltativo. L'indirizzo web della wallbox attiva il selettore delle fasi (API web locale, stessa rete). La soglia è la potenza sotto cui, in modalità Automatica, la wallbox resta in monofase.",
+        "data": {
+          "host": "Indirizzo web della wallbox (IP)",
+          "phase_threshold_w": "Soglia monofase/trifase (W)"
+        }
+      }
+    }
+  }
+}

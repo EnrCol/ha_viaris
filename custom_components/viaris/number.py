@@ -52,7 +52,6 @@ class ViarisNumberEntityDescription(ViarisEntityDescription, NumberEntityDescrip
 NUMBERS: tuple[ViarisNumberEntityDescription, ...] = (
     ViarisNumberEntityDescription(
         key=CURRENT_LIMIT_CONN1_KEY,
-        name="Current limit connector 1",
         translation_key="curr_lim_conn1",
         device_class=NumberDeviceClass.CURRENT,
         native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
@@ -64,7 +63,6 @@ NUMBERS: tuple[ViarisNumberEntityDescription, ...] = (
     ),
     ViarisNumberEntityDescription(
         key=CURRENT_LIMIT_CONN2_KEY,
-        name="Current limit connector 2",
         translation_key="curr_lim_conn2",
         device_class=NumberDeviceClass.CURRENT,
         native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
@@ -76,7 +74,6 @@ NUMBERS: tuple[ViarisNumberEntityDescription, ...] = (
     ),
     ViarisNumberEntityDescription(
         key=PERIOD_RT_KEY,
-        name="Rt frame period",
         translation_key="period_rt",
         device_class=NumberDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.SECONDS,
@@ -90,7 +87,6 @@ NUMBERS: tuple[ViarisNumberEntityDescription, ...] = (
     ),
     ViarisNumberEntityDescription(
         key=TIMEOUT_RT_KEY,
-        name="Rt frame timeout",
         translation_key="timeout_rt",
         device_class=NumberDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.SECONDS,

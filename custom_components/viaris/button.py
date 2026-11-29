@@ -27,7 +27,6 @@ class ViarisButtonEntityDescription(ViarisEntityDescription, ButtonEntityDescrip
 BUTTONS: tuple[ViarisButtonEntityDescription, ...] = (
     ViarisButtonEntityDescription(
         key=SEND_CFG_RT,
-        name="Send rt config",
         translation_key="send_cfg_rt",
         device_class=ButtonDeviceClass.UPDATE,
         entity_category=EntityCategory.CONFIG,

@@ -17,12 +17,16 @@ from typing import Any
 from homeassistant.components import mqtt
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.json import json_dumps
 from homeassistant.util.json import json_loads
 
 from .const import (
+    BUSY_STATES,
+    CONF_HOST,
     CONF_RT_PERIOD,
     CONF_RT_TIMEOUT,
     CONF_SERIAL_NUMBER,
@@ -242,6 +246,79 @@ class ViarisHub:
         if len(elements) >= index and index == 1:
             return elements[0]
         return None
+
+    def connector_state(self, index: int = 1) -> int | None:
+        """Numeric state of a connector (see ChargerStatusCodes)."""
+        element = self.connector(index)
+        if element is None:
+            return None
+        try:
+            return int(element.get("state"))
+        except (TypeError, ValueError):
+            return None
+
+    def phases_in_use(self) -> int | None:
+        """Phases the charger is using right now (0 when not charging)."""
+        if self.rt is None:
+            return None
+        element = self.connector(1) or {}
+        currents = (element.get("now") or {}).get("current") or []
+        active = sum(1 for c in currents if isinstance(c, (int, float)) and c > 1000)
+        if active:
+            return active
+        state = self.connector_state(1)
+        if state not in (5, 6):
+            return 0
+        for spl in self.rt.get("splElements") or []:
+            if spl.get("phaseCount"):
+                return int(spl["phaseCount"])
+        return 0
+
+    def charge_process(self, index: int = 1) -> dict[str, Any] | None:
+        """Current or last charging session data of a connector."""
+        element = self.connector(index)
+        if element is None:
+            return None
+        return element.get("chargeProcess")
+
+    # ------------------------------------------------------------------
+    # Local HTTP API (phase switching settings)
+    # ------------------------------------------------------------------
+    @property
+    def host(self) -> str | None:
+        """IP or host name of the charger web interface, if configured."""
+        host = (self.entry.options.get(CONF_HOST) or "").strip()
+        return host or None
+
+    async def async_http(self, method: str, path: str, payload: dict | None = None) -> dict:
+        """Call the charger local web API and return the JSON answer."""
+        if not self.host:
+            raise HomeAssistantError("Charger host not configured")
+        session = async_get_clientsession(self.hass)
+        url = f"http://{self.host}/{path}"
+        try:
+            async with asyncio.timeout(10):
+                async with session.request(method, url, json=payload) as resp:
+                    resp.raise_for_status()
+                    return await resp.json(content_type=None)
+        except (TimeoutError, OSError, ValueError) as err:
+            raise HomeAssistantError(f"Charger web API {path}: {err}") from err
+        except Exception as err:  # aiohttp.ClientError and friends
+            raise HomeAssistantError(f"Charger web API {path}: {err}") from err
+
+    async def async_get_modulator_cfg(self) -> dict[str, Any]:
+        """Read the modulator configuration (limits and phase switching)."""
+        data = await self.async_http("GET", "modules/modulator?level=cfg")
+        return data.get("cfg") or {}
+
+    async def async_set_modulator_cfg(self, cfg: dict[str, Any]) -> None:
+        """Write the modulator configuration. The charger may reboot."""
+        if self.connector_state(1) in BUSY_STATES:
+            raise HomeAssistantError(
+                "Change the phase mode with no charging session running: "
+                "the charger restarts when this setting is saved"
+            )
+        await self.async_http("PUT", "modules/modulator", cfg)
 
     # ------------------------------------------------------------------
     # MQTT callbacks

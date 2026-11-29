@@ -13,12 +13,19 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityDescription
 
-from .const import BOOT_WAIT_SECONDS, CONNECTOR2_KEYS, ETHERNET_KEY
+from .const import BOOT_WAIT_SECONDS, CONF_HOST, CONNECTOR2_KEYS, ETHERNET_KEY
 from .hub import ViarisHub
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.BUTTON, Platform.NUMBER, Platform.SENSOR, Platform.SWITCH]
+PLATFORMS = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.NUMBER,
+    Platform.SELECT,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
 
 ViarisConfigEntry = ConfigEntry  # runtime_data: ViarisHub
 
@@ -50,6 +57,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ViarisConfigEntry) -> bo
     entry.runtime_data = hub
     _remove_absent_entities(hass, entry, hub)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    configured_host = hub.host
+
+    async def _options_updated(hass: HomeAssistant, entry: ViarisConfigEntry) -> None:
+        # Only the web address changes which entities exist; the other
+        # options (real-time period, phase threshold) are read live.
+        if entry.runtime_data.host != configured_host:
+            await hass.config_entries.async_reload(entry.entry_id)
+
+    entry.async_on_unload(entry.add_update_listener(_options_updated))
     return True
 
 
