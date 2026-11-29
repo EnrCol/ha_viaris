@@ -21,6 +21,7 @@ from homeassistant.components.number import (
 )
 from homeassistant.const import EntityCategory, UnitOfElectricCurrent, UnitOfTime
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import ViarisConfigEntry, ViarisEntityDescription
@@ -33,7 +34,7 @@ from .const import (
     TIMEOUT_RT_KEY,
 )
 from .entity import ViarisEntity
-from .hub import ViarisHub
+from .hub import ViarisHub, signal_update
 
 MIN_CURRENT = 6
 MAX_CURRENT = 32
@@ -130,29 +131,58 @@ class ViarisCurrentLimit(ViarisEntity, RestoreNumber):
         super().__init__(hub, description)
         self._attr_native_value = None
 
-    async def async_added_to_hass(self) -> None:
-        """Restore the last value until the charger reports one."""
-        if (last := await self.async_get_last_number_data()) is not None:
-            if last.native_value is not None and last.native_value >= MIN_CURRENT:
-                self._attr_native_value = last.native_value
-        await super().async_added_to_hass()
-
     @property
     def available(self) -> bool:
         """Available while real-time data is fresh."""
         return self.hub.rt_fresh
 
+    async def async_added_to_hass(self) -> None:
+        """Restore the last value and re-send it when the charger reboots."""
+        if (last := await self.async_get_last_number_data()) is not None:
+            if last.native_value is not None and last.native_value >= MIN_CURRENT:
+                self._attr_native_value = last.native_value
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                signal_update(self.hub.serial, "reboot"),
+                self._handle_reboot,
+            )
+        )
+
+    @callback
+    def _handle_reboot(self) -> None:
+        # After a reboot the charger goes back to its default current (32 A):
+        # send again the value set from Home Assistant.
+        if self._attr_native_value is not None:
+            self.hass.async_create_task(
+                self.hub.async_set_current(
+                    self.entity_description.connector or 1, self._attr_native_value
+                )
+            )
+
     @callback
     def _update_from_hub(self) -> None:
-        element = self.hub.connector(self.entity_description.connector or 1)
+        """Show the current *set* on the charger.
+
+        ``now.assignment`` is the current the charger allows right now: equal
+        to the set value, or lower while the power modulator is limiting. Adopt
+        it only when the charger is not limiting, so the value set from Home
+        Assistant (or the app) is not overwritten by a temporary limit.
+        """
+        connector = self.entity_description.connector or 1
+        element = self.hub.connector(connector)
         if element is None:
+            return
+        if self.hub.charge_limited(connector):
+            return
+        if self.hub.connector_state(connector) not in (5, 6) and self._attr_native_value is not None:
             return
         assignment = (element.get("now") or {}).get("assignment")
         try:
             amps = float(assignment) / 1000
         except (TypeError, ValueError):
             return
-        # Keep the last good value when the charger reports nothing usable.
         if amps >= MIN_CURRENT:
             self._attr_native_value = round(amps, 1)
 

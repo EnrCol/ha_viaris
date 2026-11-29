@@ -210,6 +210,9 @@
       },
       "session_start": {
         "name": "Session start"
+      },
+      "assigned_current": {
+        "name": "Allowed current"
       }
     },
     "binary_sensor": {
@@ -221,6 +224,9 @@
       },
       "error_conn1": {
         "name": "Charger error"
+      },
+      "limited_conn1": {
+        "name": "Charging limited"
       }
     },
     "switch": {
@@ -233,7 +239,7 @@
     },
     "number": {
       "curr_lim_conn1": {
-        "name": "Current limit connector 1"
+        "name": "Current setting connector 1"
       },
       "curr_lim_conn2": {
         "name": "Current limit connector 2"

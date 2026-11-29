@@ -211,6 +211,9 @@
       },
       "session_start": {
         "name": "Inizio sessione"
+      },
+      "assigned_current": {
+        "name": "Corrente concessa"
       }
     },
     "binary_sensor": {
@@ -222,6 +225,9 @@
       },
       "error_conn1": {
         "name": "Errore wallbox"
+      },
+      "limited_conn1": {
+        "name": "Ricarica limitata"
       }
     },
     "switch": {
@@ -234,7 +240,7 @@
     },
     "number": {
       "curr_lim_conn1": {
-        "name": "Limite corrente connettore 1"
+        "name": "Corrente impostata connettore 1"
       },
       "curr_lim_conn2": {
         "name": "Limite corrente connettore 2"

@@ -480,6 +480,12 @@ SENSORS_050: tuple[ViarisSensorEntityDescription, ...] = (
     *_per_phase("ev_power", "ev_power_l{n}", UnitOfPower.WATT, SensorDeviceClass.POWER,
                 lambda h, i: _phase(_now(h, 1, "aPow"), i), enabled=False),
     ViarisSensorEntityDescription(
+        key="assigned_current", translation_key="assigned_current", icon="mdi:current-ac",
+        native_unit_of_measurement=UnitOfElectricCurrent.AMPERE,
+        device_class=SensorDeviceClass.CURRENT, state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda h: h.assigned_current(1),
+    ),
+    ViarisSensorEntityDescription(
         key="phases_in_use", translation_key="phases_in_use", icon="mdi:sine-wave",
         state_class=SensorStateClass.MEASUREMENT, value_fn=lambda h: h.phases_in_use(),
     ),

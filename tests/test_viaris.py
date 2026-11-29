@@ -87,6 +87,12 @@ async def test_setup_and_realtime_values(hass: HomeAssistant, mqtt_mock) -> None
     assert hass.states.get(f"sensor.{PREFIX}_total_current").state == "[3.84, 9.29, 1.39] A"
     assert hass.states.get(f"sensor.{PREFIX}_fw_app").state == "7.7.34"
     assert hass.states.get(f"switch.{PREFIX}_start_stop_conn1").state == "on"
+    # The fixture is limited by the modulator: the set value is not adopted
+    assert hass.states.get(f"number.{PREFIX}_curr_lim_conn1").state == "unknown"
+    free = _rt()
+    free["data"]["elements"][0]["chargeProcess"]["assignment"]["limited"] = False
+    _fire(hass, f"{STAT}/streamrt/modulator", free)
+    await hass.async_block_till_done()
     assert hass.states.get(f"number.{PREFIX}_curr_lim_conn1").state == "6.0"
 
 
@@ -324,3 +330,38 @@ async def test_options_flow(hass: HomeAssistant, mqtt_mock) -> None:
     )
     assert result["type"] == "create_entry"
     assert entry.options == {"rt_period": 3, "host": "192.0.2.10", "phase_threshold_w": 5000}
+
+
+# ---------------------------------------------------------------- 0.5.1
+async def test_set_vs_allowed_current(hass: HomeAssistant, mqtt_mock) -> None:
+    """While limited, the number keeps the set value; allowed current is separate."""
+    await _setup(hass, mqtt_mock)
+    _fire(hass, f"{STAT}/streamrt/modulator", RT)
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "number", "set_value",
+        {"entity_id": f"number.{PREFIX}_curr_lim_conn1", "value": 12}, blocking=True,
+    )
+    frame = _rt()
+    frame["data"]["elements"][0]["now"]["assignment"] = 8800
+    _fire(hass, f"{STAT}/streamrt/modulator", frame)
+    await hass.async_block_till_done()
+    assert hass.states.get(f"number.{PREFIX}_curr_lim_conn1").state == "12.0"
+    assert hass.states.get(f"sensor.{PREFIX}_assigned_current").state == "8.8"
+    assert hass.states.get(f"binary_sensor.{PREFIX}_limited_conn1").state == "on"
+
+
+async def test_reboot_resends_current(hass: HomeAssistant, mqtt_mock) -> None:
+    """After a charger reboot the set current is sent again."""
+    await _setup(hass, mqtt_mock)
+    _fire(hass, f"{STAT}/streamrt/modulator", RT)
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "number", "set_value",
+        {"entity_id": f"number.{PREFIX}_curr_lim_conn1", "value": 12}, blocking=True,
+    )
+    mqtt_mock.async_publish.reset_mock()
+    _fire(hass, f"{STAT}/init_boot/sys", BOOT)
+    await hass.async_block_till_done()
+    sent = [c[0] for c in mqtt_mock.async_publish.call_args_list if c[0][0] == f"{SET}/value/mennekes"]
+    assert sent and json.loads(sent[-1][1])["data"]["stat"]["ampacitySmCh"] == 12000
