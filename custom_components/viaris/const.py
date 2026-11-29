@@ -104,3 +104,23 @@ class ChargerStatusCodes:
         30: "Schuko ON, NOT LOAD",
         31: "Schuko OFF",
     }
+
+# 0.4.0: hub settings
+CONF_RT_PERIOD = "rt_period"
+CONF_RT_TIMEOUT = "rt_timeout"
+DEFAULT_RT_PERIOD = 3
+DEFAULT_RT_TIMEOUT = -1
+RT_STALE_MIN_SECONDS = 30
+BOOT_WAIT_SECONDS = 20
+
+# Entity keys that exist only when the charger has a second outlet
+CONNECTOR2_KEYS = (
+    STATE_CONN2_KEY,
+    USER_CONN2_KEY,
+    ACTIVE_ENERGY_CONN2_KEY,
+    REACTIVE_ENERGY_CONN2_KEY,
+    ACTIVE_POWER_CONN2_KEY,
+    REACTIVE_POWER_CONN2_KEY,
+    START_STOP_CONN2_KEY,
+    CURRENT_LIMIT_CONN2_KEY,
+)

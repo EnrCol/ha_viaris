@@ -1,106 +1,75 @@
-"""MQTT component mixins and helpers."""
-import logging
+"""Common base entity for Viaris."""
+from __future__ import annotations
 
-from homeassistant import config_entries
-from homeassistant.helpers.entity import DeviceInfo, Entity
+from homeassistant.core import callback
+from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.entity import Entity
 
-# from . import ViarisEntityDescription, ViarisEntityDescription2
 from . import ViarisEntityDescription
-from .const import (  # CONF_TOPIC_PREFIX,
-    CONF_SERIAL_NUMBER,
-    DEFAULT_TOPIC_PREFIX,
+from .const import (
     DEVICE_INFO_MANUFACTURER,
     DEVICE_INFO_MODEL_COMBIPLUS,
     DEVICE_INFO_MODEL_UNI,
     DOMAIN,
     MODEL_COMBIPLUS,
-    MODEL_UNI,
-    SERIAL_PREFIX_UNI,
 )
-
-_LOGGER = logging.getLogger(__name__)
+from .hub import ViarisHub, signal_update
 
 
 class ViarisEntity(Entity):
-    """Common viaris entity."""
+    """Base class: identity, device info and hub subscriptions.
 
-    def __init__(
-        self,
-        config_entry: config_entries.ConfigEntry,
-        description: ViarisEntityDescription,
-    ) -> None:
-        """Initialize the sensor."""
-        # topic_prefix = config_entry.data[CONF_TOPIC_PREFIX]
-        topic_prefix = DEFAULT_TOPIC_PREFIX
-        serial_number = config_entry.data[CONF_SERIAL_NUMBER]
+    Subclasses set ``_sources`` (hub data sources they read, e.g. ``("rt",)``)
+    and implement ``_update_from_hub``.
+    """
 
-        self._topic_rt_subs = f"{topic_prefix}0{serial_number[-5:]}/stat/0/{serial_number}/streamrt/modulator"
+    _sources: tuple[str, ...] = ()
+    entity_description: ViarisEntityDescription
 
-        self.entity_id = f"{description.domain}.{serial_number}_{description.key}".lower()
+    def __init__(self, hub: ViarisHub, description: ViarisEntityDescription) -> None:
+        """Initialize the entity."""
+        self.hub = hub
+        self.entity_description = description
+        serial = hub.serial
+        # Keep the historical ids so existing installations keep their entities.
+        self.entity_id = f"{description.domain}.{serial}_{description.key}".lower()
         self._attr_unique_id = "-".join(
-            [serial_number, description.domain, description.key, description.attribute]
+            [serial, description.domain, description.key, description.attribute]
         ).lower()
-        self._topic_rt_pub = (
-            f"{topic_prefix}0{serial_number[-5:]}/set/0/{serial_number}/rt/modulator"
+        boot = hub.boot or {}
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, serial)},
+            name=hub.entry.title,
+            manufacturer=DEVICE_INFO_MANUFACTURER,
+            model=(
+                DEVICE_INFO_MODEL_COMBIPLUS
+                if hub.model == MODEL_COMBIPLUS
+                else DEVICE_INFO_MODEL_UNI
+            ),
+            serial_number=serial,
+            sw_version=boot.get("fwv"),
+            hw_version=boot.get("hwv"),
         )
 
-        if serial_number[0:5] == SERIAL_PREFIX_UNI:
-            self._model = MODEL_UNI
-            self._topic_evsm_mennekes_pub = f"{topic_prefix}0{serial_number[-5:]}/get/0/{serial_number}/value/evsm/mennekes"
-            self._topic_evsm_mennekes_subs = f"{topic_prefix}0{serial_number[-5:]}/stat/0/{serial_number}/evt/evsm/mennekes"
-            self._topic_evsm_menek_value_subs = f"{topic_prefix}0{serial_number[-5:]}/stat/0/{serial_number}/value/evsm/mennekes"
-            self._topic_startstop_conn1_pub = f"{topic_prefix}0{serial_number[-5:]}/set/0/{serial_number}/request/reqman/mennekes"
-            self._topic_startstop_conn2_pub = f"{topic_prefix}0{serial_number[-5:]}/set/0/{serial_number}/request/reqman/schuko"
-            self._topic_set_current_conn1 = f"{topic_prefix}0{serial_number[-5:]}/set/0/{serial_number}/value/mennekes"
-            self._topic_get_conf_conn1 = f"{topic_prefix}0{serial_number[-5:]}/set/0/{serial_number}/cfg/mennekes"
-            self._topic_stat_conf_conn1 = f"{topic_prefix}0{serial_number[-5:]}/stat/0/{serial_number}/cfg/mennekes"
-        else:
-            self._model = MODEL_COMBIPLUS
-            self._topic_evsm_mennekes_pub = f"{topic_prefix}0{serial_number[-5:]}/get/0/{serial_number}/value/evsm/mennekes1"
-            self._topic_evsm_mennekes_subs = f"{topic_prefix}0{serial_number[-5:]}/stat/0/{serial_number}/evt/evsm/mennekes1"
-            self._topic_evsm_menek_value_subs = f"{topic_prefix}0{serial_number[-5:]}/stat/0/{serial_number}/value/evsm/mennekes1"
-            self._topic_evsm_mennekes2_pub = f"{topic_prefix}0{serial_number[-5:]}/get/0/{serial_number}/value/evsm/mennekes2"
-            self._topic_evsm_mennekes2_subs = f"{topic_prefix}0{serial_number[-5:]}/stat/0/{serial_number}/evt/evsm/mennekes2"
-            self._topic_evsm_menek2_value_subs = f"{topic_prefix}0{serial_number[-5:]}/stat/0/{serial_number}/value/evsm/mennekes2"
-            self._topic_startstop_conn1_pub = f"{topic_prefix}0{serial_number[-5:]}/set/0/{serial_number}/request/reqman/mennekes1"
-            self._topic_startstop_conn2_pub = f"{topic_prefix}0{serial_number[-5:]}/set/0/{serial_number}/request/reqman/mennekes2"
-            self._topic_set_current_conn1 = f"{topic_prefix}0{serial_number[-5:]}/set/0/{serial_number}/value/mennekes1"
-            self._topic_set_current_conn2 = f"{topic_prefix}0{serial_number[-5:]}/set/0/{serial_number}/value/mennekes2"
-            self._topic_get_conf_conn1 = f"{topic_prefix}0{serial_number[-5:]}/set/0/{serial_number}/cfg/mennekes1"
-            self._topic_get_conf_conn2 = f"{topic_prefix}0{serial_number[-5:]}/set/0/{serial_number}/cfg/mennekes2"
-            self._topic_stat_conf_conn1 = f"{topic_prefix}0{serial_number[-5:]}/stat/0/{serial_number}/cfg/mennekes1"
-            self._topic_stat_conf_conn2 = f"{topic_prefix}0{serial_number[-5:]}/stat/0/{serial_number}/cfg/mennekes2"
-
-        # self._topic_evsm_schuko_pub = f"{topic_prefix}0{serial_number[-5:]}/get/0/{serial_number}/value/evsm/schuko"
-        # self._topic_evsm_schuko_subs = f"{topic_prefix}0{serial_number[-5:]}/stat/0/{serial_number}/evt/evsm/schuko"
-        # self._topic_evsm_schuko_value_subs = f"{topic_prefix}0{serial_number[-5:]}/stat/0/{serial_number}/value/evsm/schuko"
-
-        self._topic_boot_sys_pub = (
-            f"{topic_prefix}0{serial_number[-5:]}/get/0/{serial_number}/boot/sys"
-        )
-        self._topic_boot_sys_subs = (
-            f"{topic_prefix}0{serial_number[-5:]}/stat/0/{serial_number}/boot/sys"
-        )
-        self._topic_init_boot_sys_subs = (
-            f"{topic_prefix}0{serial_number[-5:]}/stat/0/{serial_number}/init_boot/sys"
-        )
-        self._topic_mqtt_pub = (
-            f"{topic_prefix}0{serial_number[-5:]}/get/0/{serial_number}/cfg/mqtt_user"
-        )
-        self._topic_mqtt_subs = (
-            f"{topic_prefix}0{serial_number[-5:]}/stat/0/{serial_number}/cfg/mqtt_user"
-        )
-        if self._model == MODEL_COMBIPLUS:
-            self._attr_device_info = DeviceInfo(
-                identifiers={(DOMAIN, serial_number)},
-                name=config_entry.title,
-                manufacturer=DEVICE_INFO_MANUFACTURER,
-                model=DEVICE_INFO_MODEL_COMBIPLUS,
+    async def async_added_to_hass(self) -> None:
+        """Listen to the hub."""
+        await super().async_added_to_hass()
+        for source in self._sources:
+            self.async_on_remove(
+                async_dispatcher_connect(
+                    self.hass,
+                    signal_update(self.hub.serial, source),
+                    self._handle_hub_update,
+                )
             )
-        else:
-            self._attr_device_info = DeviceInfo(
-                identifiers={(DOMAIN, serial_number)},
-                name=config_entry.title,
-                manufacturer=DEVICE_INFO_MANUFACTURER,
-                model=DEVICE_INFO_MODEL_UNI,
-            )
+        self._update_from_hub()
+
+    @callback
+    def _handle_hub_update(self) -> None:
+        self._update_from_hub()
+        self.async_write_ha_state()
+
+    @callback
+    def _update_from_hub(self) -> None:
+        """Read the current value from the hub (override)."""
