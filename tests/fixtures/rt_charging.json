@@ -1,0 +1,159 @@
+{
+ "header": {
+  "timestamp": 1795951256,
+  "heapFree": 3986229
+ },
+ "data": {
+  "uid": 22,
+  "maxPower": 6500,
+  "limitPower": 6500,
+  "limitPowerByPhase": [
+   6000,
+   6000,
+   6000
+  ],
+  "totalPower": 3005,
+  "totalPowerByPhase": [
+   795,
+   1924,
+   287
+  ],
+  "battEnergy": 0,
+  "battPercent": 0,
+  "midLEnabled": false,
+  "midREnabled": false,
+  "totalEnergy": 11589845.59,
+  "totalEnergyByPhase": [
+   11589753.35,
+   65.06,
+   27.18
+  ],
+  "homeEnergy": 775.76,
+  "homeEnergyByPhase": [
+   398.89,
+   140.61,
+   236.26
+  ],
+  "homePower": 3005,
+  "evsePower": 0,
+  "totalCurrent": [
+   3839,
+   9295,
+   1385
+  ],
+  "splMode": 1,
+  "splSlaveFailPower": 6,
+  "status": 0,
+  "splEvsePower": 0,
+  "splEvsePowerByPhase": [
+   0,
+   0,
+   0
+  ],
+  "splMeter": 1,
+  "splMeterAux": 255,
+  "relOverload": 0.4627246153846154,
+  "relOverloadByPhase": [
+   0.1324455,
+   0.3206775,
+   0.0477825
+  ],
+  "mbusDetected": false,
+  "splDetected": true,
+  "ctxDetected": true,
+  "elements": [
+   {
+    "connectorId": 1,
+    "connectorType": 1,
+    "connectorName": "mennekes",
+    "state": 5,
+    "now": {
+     "timestamp": 1795951253,
+     "active": 11589800,
+     "reactive": 1415338,
+     "assignment": 6000,
+     "current": [
+      0,
+      0,
+      0
+     ],
+     "pfactor": [
+      0.5,
+      0.5,
+      0.5
+     ],
+     "aPow": [
+      0,
+      0,
+      0
+     ],
+     "rPow": [
+      0,
+      0,
+      0
+     ]
+    },
+    "chargeProcess": {
+     "id": 1795945560,
+     "phase": 4,
+     "pwm": 32000,
+     "minPwm": 6000,
+     "start": {
+      "timestamp": 1795945560,
+      "user": "",
+      "source": "schedman",
+      "active": 11583084,
+      "reactive": 0
+     },
+     "last": {
+      "timestamp": 1795951252,
+      "user": "",
+      "source": "schedman",
+      "active": 11583084,
+      "reactive": 0
+     },
+     "assignment": {
+      "timestamp": 1795951255,
+      "phase": 1,
+      "pwm": 8000,
+      "limited": true
+     },
+     "fvEnergy": 0
+    }
+   }
+  ],
+  "splElements": [
+   {
+    "mac": "00:00:00:aa",
+    "disconnected": false,
+    "isMaster": true,
+    "index": 0,
+    "connectorId": 0,
+    "flags": 1,
+    "pwm": [
+     6000,
+     0,
+     0
+    ],
+    "current": [
+     0,
+     0,
+     0
+    ],
+    "power": [
+     0,
+     0,
+     0
+    ],
+    "phase": [
+     true,
+     false,
+     false
+    ],
+    "phaseCount": 1,
+    "chargeEnergy": 6716,
+    "totalEnergy": 11589800
+   }
+  ]
+ }
+}
