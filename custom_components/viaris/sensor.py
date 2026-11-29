@@ -17,10 +17,16 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory, UnitOfEnergy, UnitOfPower
+from homeassistant.const import (
+    EntityCategory,
+    UnitOfElectricCurrent,
+    UnitOfEnergy,
+    UnitOfPower,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import ViarisConfigEntry, ViarisEntityDescription
 from .const import (
@@ -171,6 +177,53 @@ def _user(hub: ViarisHub, index: int) -> str | None:
     return (data.get("stat") or {}).get("user")
 
 
+def _phase(values: Any, index: int, scale: float = 1.0) -> float | None:
+    if not isinstance(values, list) or len(values) <= index:
+        return None
+    try:
+        return round(float(values[index]) * scale, 2)
+    except (TypeError, ValueError):
+        return None
+
+
+def _session_energy(hub: ViarisHub) -> float | None:
+    for spl in (hub.rt or {}).get("splElements") or []:
+        if spl.get("chargeEnergy") is not None:
+            return round(float(spl["chargeEnergy"]) / 1000, 3)
+    process = hub.charge_process(1) or {}
+    start = (process.get("start") or {}).get("active")
+    now = _now(hub, 1, "active")
+    if start is None or now is None:
+        return None
+    return round((float(now) - float(start)) / 1000, 3)
+
+
+def _session_start(hub: ViarisHub) -> Any:
+    process = hub.charge_process(1) or {}
+    stamp = (process.get("start") or {}).get("timestamp")
+    if not stamp:
+        return None
+    return dt_util.utc_from_timestamp(int(stamp))
+
+
+def _per_phase(prefix: str, key_fmt: str, unit: Any, device_class: Any,
+               fn: Callable[[ViarisHub, int], Any], enabled: bool = True,
+               ) -> tuple[ViarisSensorEntityDescription, ...]:
+    return tuple(
+        ViarisSensorEntityDescription(
+            key=key_fmt.format(n=i + 1),
+            translation_key=f"{prefix}_l{i + 1}",
+            native_unit_of_measurement=unit,
+            device_class=device_class,
+            state_class=SensorStateClass.MEASUREMENT,
+            entity_category=EntityCategory.DIAGNOSTIC if not enabled else None,
+            entity_registry_enabled_default=enabled,
+            value_fn=(lambda h, i=i: fn(h, i)),
+        )
+        for i in range(3)
+    )
+
+
 # ----------------------------------------------------------------------
 # Descriptions
 # ----------------------------------------------------------------------
@@ -179,248 +232,266 @@ DIAG = EntityCategory.DIAGNOSTIC
 SENSORS: tuple[ViarisSensorEntityDescription, ...] = (
     # Real-time frame -----------------------------------------------------
     ViarisSensorEntityDescription(
-        key=STATE_CONN1_KEY, name="Status connector 1", translation_key="status_con1",
+        key=STATE_CONN1_KEY, translation_key="status_con1",
         entity_category=DIAG, value_fn=lambda h: _status(h, 1),
     ),
     ViarisSensorEntityDescription(
-        key=STATE_CONN2_KEY, name="Status connector 2", translation_key="status_con2",
+        key=STATE_CONN2_KEY, translation_key="status_con2",
         entity_category=DIAG, value_fn=lambda h: _status(h, 2),
     ),
     ViarisSensorEntityDescription(
-        key=ACTIVE_ENERGY_CONN1_KEY, name="Active energy connector 1",
-        translation_key="active_en_con1", icon="mdi:lightning-bolt",
+        key=ACTIVE_ENERGY_CONN1_KEY, translation_key="active_en_con1", icon="mdi:lightning-bolt",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY, state_class=SensorStateClass.TOTAL_INCREASING,
         entity_category=DIAG, value_fn=lambda h: _kw(_now(h, 1, "active")),
     ),
     ViarisSensorEntityDescription(
-        key=ACTIVE_ENERGY_CONN2_KEY, name="Active energy connector 2",
-        translation_key="active_en_con2", icon="mdi:lightning-bolt",
+        key=ACTIVE_ENERGY_CONN2_KEY, translation_key="active_en_con2", icon="mdi:lightning-bolt",
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
         device_class=SensorDeviceClass.ENERGY, state_class=SensorStateClass.TOTAL_INCREASING,
         entity_category=DIAG, value_fn=lambda h: _kw(_now(h, 2, "active")),
     ),
     ViarisSensorEntityDescription(
-        key=REACTIVE_ENERGY_CONN1_KEY, name="Reactive energy connector 1",
-        translation_key="reactive_en_con1", icon="mdi:lightning-bolt",
+        key=REACTIVE_ENERGY_CONN1_KEY, translation_key="reactive_en_con1", icon="mdi:lightning-bolt",
         native_unit_of_measurement=KVARH_UNITS, state_class=SensorStateClass.TOTAL_INCREASING,
         entity_category=DIAG, value_fn=lambda h: _kw(_now(h, 1, "reactive")),
     ),
     ViarisSensorEntityDescription(
-        key=REACTIVE_ENERGY_CONN2_KEY, name="Reactive energy connector 2",
-        translation_key="reactive_en_con2", icon="mdi:lightning-bolt",
+        key=REACTIVE_ENERGY_CONN2_KEY, translation_key="reactive_en_con2", icon="mdi:lightning-bolt",
         native_unit_of_measurement=KVARH_UNITS, state_class=SensorStateClass.TOTAL_INCREASING,
         entity_category=DIAG, value_fn=lambda h: _kw(_now(h, 2, "reactive")),
     ),
     ViarisSensorEntityDescription(
-        key=EVSE_POWER_KEY, name="Evse power", translation_key="evse_power",
+        key=EVSE_POWER_KEY, translation_key="evse_power",
         native_unit_of_measurement=UnitOfPower.KILO_WATT,
         device_class=SensorDeviceClass.POWER, state_class=SensorStateClass.MEASUREMENT,
         entity_category=DIAG, value_fn=lambda h: _kw(_rt(h, "evsePower")),
     ),
     ViarisSensorEntityDescription(
-        key=TOTAL_CURRENT_KEY, name="Total current", translation_key="total_current",
+        key=TOTAL_CURRENT_KEY, translation_key="total_current",
         icon="mdi:current-ac", entity_category=DIAG,
         value_fn=lambda h: _triple(_rt(h, "totalCurrent"), "A"),
     ),
     ViarisSensorEntityDescription(
-        key=HOME_POWER_KEY, name="Home power", translation_key="home_power",
+        key=HOME_POWER_KEY, translation_key="home_power",
         native_unit_of_measurement=UnitOfPower.KILO_WATT,
         device_class=SensorDeviceClass.POWER, state_class=SensorStateClass.MEASUREMENT,
         entity_category=DIAG, value_fn=lambda h: _kw(_rt(h, "homePower")),
     ),
     ViarisSensorEntityDescription(
-        key=TOTAL_POWER_KEY, name="Total power", translation_key="total_power",
+        key=TOTAL_POWER_KEY, translation_key="total_power",
         native_unit_of_measurement=UnitOfPower.KILO_WATT,
         device_class=SensorDeviceClass.POWER, state_class=SensorStateClass.MEASUREMENT,
         entity_category=DIAG, value_fn=lambda h: _kw(_rt(h, "totalPower")),
     ),
     ViarisSensorEntityDescription(
-        key=FV_POWER_KEY, name="Solar and battery power", translation_key="fv_power",
+        key=FV_POWER_KEY, translation_key="fv_power",
         icon="mdi:solar-power-variant", native_unit_of_measurement=UnitOfPower.KILO_WATT,
         entity_category=DIAG, requires_rt_key="fvPower",
         value_fn=lambda h: _kw(_rt(h, "fvPower")),
     ),
     ViarisSensorEntityDescription(
-        key=TMC100_KEY, name="Secondary meter", translation_key="secondary_meter",
+        key=TMC100_KEY, translation_key="secondary_meter",
         icon="mdi:meter-electric", value_fn=lambda h: _detected(h, "mbusDetected"),
     ),
     ViarisSensorEntityDescription(
-        key=CONTAX_D0613_KEY, name="Main meter", translation_key="main_meter",
+        key=CONTAX_D0613_KEY, translation_key="main_meter",
         icon="mdi:meter-electric-outline", value_fn=lambda h: _detected(h, "ctxDetected"),
     ),
     ViarisSensorEntityDescription(
-        key=OVERLOAD_REL_KEY, name="Overload rel", translation_key="overload",
+        key=OVERLOAD_REL_KEY, translation_key="overload",
         icon="mdi:checkbox-blank-circle", state_class=SensorStateClass.MEASUREMENT,
         entity_category=DIAG,
         value_fn=lambda h: None if _rt(h, "relOverload") is None else round(float(_rt(h, "relOverload")), 2),
     ),
     ViarisSensorEntityDescription(
-        key=ACTIVE_POWER_CONN1_KEY, name="Active power connector 1",
-        translation_key="active_pw_con1", icon="mdi:flash", entity_category=DIAG,
+        key=ACTIVE_POWER_CONN1_KEY, translation_key="active_pw_con1", icon="mdi:flash", entity_category=DIAG,
         value_fn=lambda h: _triple(_now(h, 1, "aPow"), "kW"),
     ),
     ViarisSensorEntityDescription(
-        key=ACTIVE_POWER_CONN2_KEY, name="Active power connector 2",
-        translation_key="active_pw_con2", icon="mdi:flash", entity_category=DIAG,
+        key=ACTIVE_POWER_CONN2_KEY, translation_key="active_pw_con2", icon="mdi:flash", entity_category=DIAG,
         value_fn=lambda h: _triple(_now(h, 2, "aPow"), "kW"),
     ),
     ViarisSensorEntityDescription(
-        key=REACTIVE_POWER_CONN1_KEY, name="Reactive power connector 1",
-        translation_key="reactive_pw_con1", icon="mdi:flash", entity_category=DIAG,
+        key=REACTIVE_POWER_CONN1_KEY, translation_key="reactive_pw_con1", icon="mdi:flash", entity_category=DIAG,
         value_fn=lambda h: _triple(_now(h, 1, "rPow"), "kVar"),
     ),
     ViarisSensorEntityDescription(
-        key=REACTIVE_POWER_CONN2_KEY, name="Reactive power connector 2",
-        translation_key="reactive_pw_con2", icon="mdi:flash", entity_category=DIAG,
+        key=REACTIVE_POWER_CONN2_KEY, translation_key="reactive_pw_con2", icon="mdi:flash", entity_category=DIAG,
         value_fn=lambda h: _triple(_now(h, 2, "rPow"), "kVar"),
     ),
     ViarisSensorEntityDescription(
-        key=CURRENT_MAX_POWER_KEY, name="Current max power", translation_key="current_max_pw",
+        key=CURRENT_MAX_POWER_KEY, translation_key="current_max_pw",
         native_unit_of_measurement=UnitOfPower.KILO_WATT,
         device_class=SensorDeviceClass.POWER, state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda h: _kw(_rt(h, "maxPower")),
     ),
     ViarisSensorEntityDescription(
-        key=GRID_POWER_KEY, name="Grid power", translation_key="grid_pw",
+        key=GRID_POWER_KEY, translation_key="grid_pw",
         native_unit_of_measurement=UnitOfPower.KILO_WATT,
         device_class=SensorDeviceClass.POWER, state_class=SensorStateClass.MEASUREMENT,
         requires_rt_key="instPower", value_fn=lambda h: _kw(_rt(h, "instPower")),
     ),
     # Connector values ----------------------------------------------------
     ViarisSensorEntityDescription(
-        key=USER_CONN1_KEY, name="User connector 1", translation_key="user_con1",
+        key=USER_CONN1_KEY, translation_key="user_con1",
         icon="mdi:account-card", entity_category=DIAG, source="evsm1",
         value_fn=lambda h: _user(h, 1),
     ),
     ViarisSensorEntityDescription(
-        key=USER_CONN2_KEY, name="User connector 2", translation_key="user_con2",
+        key=USER_CONN2_KEY, translation_key="user_con2",
         icon="mdi:account-card", entity_category=DIAG, source="evsm2",
         value_fn=lambda h: _user(h, 2),
     ),
     # Boot data (charger identity and options) ----------------------------
     ViarisSensorEntityDescription(
-        key=FIRMWARE_APP_KEY, name="Firmware application version", translation_key="fw_app",
+        key=FIRMWARE_APP_KEY, translation_key="fw_app",
         icon="mdi:content-save", entity_category=DIAG, source="boot",
         value_fn=lambda h: _boot(h, "fwv"),
     ),
     ViarisSensorEntityDescription(
-        key=HARDWARE_VERSION_KEY, name="Hardware version", translation_key="hd_version",
+        key=HARDWARE_VERSION_KEY, translation_key="hd_version",
         icon="mdi:select-inverse", entity_category=DIAG, source="boot",
         value_fn=lambda h: _boot(h, "hwv"),
     ),
     ViarisSensorEntityDescription(
-        key=FW_POT_VERSION_KEY, name="Firmware power version", translation_key="fw_pw_version",
+        key=FW_POT_VERSION_KEY, translation_key="fw_pw_version",
         icon="mdi:content-save", entity_category=DIAG, source="boot",
         value_fn=lambda h: _boot(h, "fwv_pot"),
     ),
     ViarisSensorEntityDescription(
-        key=HW_POT_VERSION_KEY, name="Hardware power version", translation_key="hd_pot_version",
+        key=HW_POT_VERSION_KEY, translation_key="hd_pot_version",
         icon="mdi:select-inverse", entity_category=DIAG, source="boot",
         value_fn=lambda h: _boot(h, "hwv_pot"),
     ),
     ViarisSensorEntityDescription(
-        key=FW_CORTEX_VERSION_KEY, name="Firmware cortex version",
-        translation_key="fw_cortex_version", icon="mdi:content-save", entity_category=DIAG,
+        key=FW_CORTEX_VERSION_KEY, translation_key="fw_cortex_version", icon="mdi:content-save", entity_category=DIAG,
         source="boot", value_fn=lambda h: _boot(h, "fwv_cortex"),
     ),
     ViarisSensorEntityDescription(
-        key=SCHUKO_KEY, name="Schuko present", translation_key="schuko_present",
+        key=SCHUKO_KEY, translation_key="schuko_present",
         icon="mdi:power-socket-de", entity_category=DIAG, source="boot",
         entity_registry_enabled_default=False, value_fn=_schuko,
     ),
     ViarisSensorEntityDescription(
-        key=RFID_KEY, name="Rfid", translation_key="rfid", icon="mdi:credit-card-wireless",
+        key=RFID_KEY, translation_key="rfid", icon="mdi:credit-card-wireless",
         entity_category=DIAG, source="boot", entity_registry_enabled_default=False,
         value_fn=lambda h: _flag(h, "rfid"),
     ),
     ViarisSensorEntityDescription(
-        key=ETHERNET_KEY, name="Ethernet", translation_key="ethernet", icon="mdi:ethernet",
+        key=ETHERNET_KEY, translation_key="ethernet", icon="mdi:ethernet",
         entity_category=DIAG, source="boot", entity_registry_enabled_default=False,
         value_fn=lambda h: _flag(h, "ethernet"),
     ),
     ViarisSensorEntityDescription(
-        key=SPL_KEY, name="Spl", translation_key="spl", icon="mdi:sitemap",
+        key=SPL_KEY, translation_key="spl", icon="mdi:sitemap",
         entity_category=DIAG, source="boot", entity_registry_enabled_default=False,
         value_fn=lambda h: _flag(h, "spl"),
     ),
     ViarisSensorEntityDescription(
-        key=OCPP_KEY, name="Ocpp", translation_key="ocpp", icon="mdi:lightning-bolt-circle",
+        key=OCPP_KEY, translation_key="ocpp", icon="mdi:lightning-bolt-circle",
         entity_category=DIAG, source="boot", entity_registry_enabled_default=False,
         value_fn=lambda h: _flag(h, "ocpp"),
     ),
     ViarisSensorEntityDescription(
-        key=MODBUS_KEY, name="Modbus", translation_key="modbus", icon="mdi:lan",
+        key=MODBUS_KEY, translation_key="modbus", icon="mdi:lan",
         entity_category=DIAG, source="boot", entity_registry_enabled_default=False,
         value_fn=lambda h: _flag(h, "modbus"),
     ),
     ViarisSensorEntityDescription(
-        key=SOLAR_KEY, name="Solar", translation_key="solar", icon="mdi:solar-power",
+        key=SOLAR_KEY, translation_key="solar", icon="mdi:solar-power",
         entity_category=DIAG, source="boot", entity_registry_enabled_default=False,
         value_fn=lambda h: _flag(h, "solar"),
     ),
     ViarisSensorEntityDescription(
-        key=SERIAL_KEY, name="Serial", translation_key="serial_number", icon="mdi:ev-station",
+        key=SERIAL_KEY, translation_key="serial_number", icon="mdi:ev-station",
         entity_category=DIAG, source="boot", value_fn=lambda h: _boot(h, "serial"),
     ),
     ViarisSensorEntityDescription(
-        key=MODEL_KEY, name="Model", translation_key="model", icon="mdi:ev-station",
+        key=MODEL_KEY, translation_key="model", icon="mdi:ev-station",
         entity_category=DIAG, source="boot", value_fn=lambda h: _boot(h, "model"),
     ),
     ViarisSensorEntityDescription(
-        key=MAC_KEY, name="Mac", translation_key="mac", icon="mdi:checkbox-marked-outline",
+        key=MAC_KEY, translation_key="mac", icon="mdi:checkbox-marked-outline",
         entity_category=DIAG, source="boot", value_fn=lambda h: _boot(h, "mac"),
     ),
     ViarisSensorEntityDescription(
-        key=MAX_POWER_KEY, name="Max power", translation_key="max_power",
+        key=MAX_POWER_KEY, translation_key="max_power",
         device_class=SensorDeviceClass.POWER, native_unit_of_measurement=UnitOfPower.KILO_WATT,
         source="boot", value_fn=lambda h: _kw(_boot(h, "maxPower")),
     ),
     ViarisSensorEntityDescription(
-        key=LIMIT_POWER_KEY, name="Limit power", translation_key="limit_power",
+        key=LIMIT_POWER_KEY, translation_key="limit_power",
         device_class=SensorDeviceClass.POWER, native_unit_of_measurement=UnitOfPower.KILO_WATT,
         source="boot", value_fn=lambda h: _kw(_boot(h, "limitPower")),
     ),
     ViarisSensorEntityDescription(
-        key=SELECTOR_POWER_KEY, name="Selector power", translation_key="selector_power",
+        key=SELECTOR_POWER_KEY, translation_key="selector_power",
         icon="mdi:selection-ellipse-remove", native_unit_of_measurement=UnitOfPower.KILO_WATT,
         source="boot", value_fn=lambda h: _kw(_boot(h, "selectorPower")),
     ),
     # MQTT client configuration ------------------------------------------
     ViarisSensorEntityDescription(
-        key=KEEP_ALIVE_KEY, name="Mqtt keep alive", translation_key="keep_alive",
+        key=KEEP_ALIVE_KEY, translation_key="keep_alive",
         icon="mdi:clock-time-two-outline", entity_category=DIAG, source="mqtt_cfg",
         entity_registry_enabled_default=False, value_fn=lambda h: _mqtt(h, "keepAlive"),
     ),
     ViarisSensorEntityDescription(
-        key=MQTT_PORT_KEY, name="Mqtt port", translation_key="port", icon="mdi:hdmi-port",
+        key=MQTT_PORT_KEY, translation_key="port", icon="mdi:hdmi-port",
         entity_category=DIAG, source="mqtt_cfg", entity_registry_enabled_default=False,
         value_fn=lambda h: _mqtt(h, "mqttPort"),
     ),
     ViarisSensorEntityDescription(
-        key=MQTT_QOS_KEY, name="Mqtt QoS", translation_key="QoS",
+        key=MQTT_QOS_KEY, translation_key="qos",
         icon="mdi:checkbox-marked-outline", entity_category=DIAG, source="mqtt_cfg",
         entity_registry_enabled_default=False, value_fn=lambda h: _mqtt(h, "qos"),
     ),
     ViarisSensorEntityDescription(
-        key=MQTT_CLIENT_ID_KEY, name="Mqtt client Id", translation_key="client",
+        key=MQTT_CLIENT_ID_KEY, translation_key="client",
         icon="mdi:account", entity_category=DIAG, source="mqtt_cfg",
         entity_registry_enabled_default=False, value_fn=lambda h: _mqtt(h, "mqttClientId"),
     ),
     ViarisSensorEntityDescription(
-        key=MQTT_USER_KEY, name="Mqtt user", translation_key="user", icon="mdi:account",
+        key=MQTT_USER_KEY, translation_key="user", icon="mdi:account",
         entity_category=DIAG, source="mqtt_cfg", entity_registry_enabled_default=False,
         value_fn=lambda h: _mqtt(h, "mqttUser"),
     ),
     ViarisSensorEntityDescription(
-        key=PING_KEY, name="Mqtt ping interval", translation_key="ping",
+        key=PING_KEY, translation_key="ping",
         icon="mdi:access-point", entity_category=DIAG, source="mqtt_cfg",
         entity_registry_enabled_default=False, value_fn=lambda h: _mqtt(h, "pingInterval"),
     ),
     ViarisSensorEntityDescription(
-        key=MQTT_URL_KEY, name="Mqtt URL", translation_key="url", icon="mdi:web",
+        key=MQTT_URL_KEY, translation_key="url", icon="mdi:web",
         entity_category=DIAG, source="mqtt_cfg", entity_registry_enabled_default=False,
         value_fn=lambda h: _mqtt(h, "mqttUrl"),
+    ),
+)
+
+
+# 0.5.0: numeric per-phase values, phases in use, charging session -------
+SENSORS_050: tuple[ViarisSensorEntityDescription, ...] = (
+    *_per_phase("grid_power", "grid_power_l{n}", UnitOfPower.WATT, SensorDeviceClass.POWER,
+                lambda h, i: _phase(_rt(h, "totalPowerByPhase"), i)),
+    *_per_phase("grid_current", "grid_current_l{n}", UnitOfElectricCurrent.AMPERE,
+                SensorDeviceClass.CURRENT, lambda h, i: _phase(_rt(h, "totalCurrent"), i, 0.001)),
+    *_per_phase("ev_current", "ev_current_l{n}", UnitOfElectricCurrent.AMPERE,
+                SensorDeviceClass.CURRENT, lambda h, i: _phase(_now(h, 1, "current"), i, 0.001)),
+    *_per_phase("ev_power", "ev_power_l{n}", UnitOfPower.WATT, SensorDeviceClass.POWER,
+                lambda h, i: _phase(_now(h, 1, "aPow"), i), enabled=False),
+    ViarisSensorEntityDescription(
+        key="phases_in_use", translation_key="phases_in_use", icon="mdi:sine-wave",
+        state_class=SensorStateClass.MEASUREMENT, value_fn=lambda h: h.phases_in_use(),
+    ),
+    ViarisSensorEntityDescription(
+        key="session_energy", translation_key="session_energy", icon="mdi:battery-charging",
+        native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+        device_class=SensorDeviceClass.ENERGY, state_class=SensorStateClass.TOTAL_INCREASING,
+        suggested_display_precision=2, value_fn=_session_energy,
+    ),
+    ViarisSensorEntityDescription(
+        key="session_start", translation_key="session_start", icon="mdi:clock-start",
+        device_class=SensorDeviceClass.TIMESTAMP, value_fn=_session_start,
     ),
 )
 
@@ -440,7 +511,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the sensors."""
     hub = entry.runtime_data
-    candidates = [d for d in SENSORS if _wanted(hub, d)]
+    candidates = [d for d in (*SENSORS, *SENSORS_050) if _wanted(hub, d)]
     now = [d for d in candidates if d.requires_rt_key is None or d.requires_rt_key in (hub.rt or {})]
     later = [d for d in candidates if d not in now]
     async_add_entities(ViarisSensor(hub, d) for d in now)

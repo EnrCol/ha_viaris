@@ -7,12 +7,15 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant import config_entries
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import (
+    CONF_HOST,
+    CONF_PHASE_THRESHOLD,
     CONF_SERIAL_NUMBER,
+    DEFAULT_PHASE_THRESHOLD,
     DEFAULT_NAME,
     DOMAIN,
     SERIAL_PREFIX_COMBI,
@@ -84,6 +87,14 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Viaris Connect."""
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(
+        config_entry: config_entries.ConfigEntry,
+    ) -> ViarisOptionsFlow:
+        """Options: charger web address and phase switching threshold."""
+        return ViarisOptionsFlow()
 
     def __init__(self) -> None:
         """Initialize flow."""
@@ -166,6 +177,34 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user", data_schema=STEP_USER_DATA_SCHEMA, errors=errors
         )
+
+
+class ViarisOptionsFlow(config_entries.OptionsFlow):
+    """Optional settings that need the charger local web interface."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
+        """Show and store the options."""
+        options = dict(self.config_entry.options)
+        if user_input is not None:
+            options[CONF_HOST] = (user_input.get(CONF_HOST) or "").strip()
+            options[CONF_PHASE_THRESHOLD] = int(user_input[CONF_PHASE_THRESHOLD])
+            return self.async_create_entry(data=options)
+
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    CONF_HOST,
+                    description={"suggested_value": options.get(CONF_HOST, "")},
+                ): str,
+                vol.Required(
+                    CONF_PHASE_THRESHOLD,
+                    default=int(options.get(CONF_PHASE_THRESHOLD, DEFAULT_PHASE_THRESHOLD)),
+                ): vol.All(vol.Coerce(int), vol.Range(min=1400, max=7360)),
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema)
 
 
 class CannotConnect(HomeAssistantError):

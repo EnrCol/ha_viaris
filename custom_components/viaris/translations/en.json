@@ -1,26 +1,276 @@
 {
-    "config": {
-        "abort": {
-            "already_configured": "Device is already configured"
-        },
-        "error": {
-            "cannot_connect": "Failed to connect",
-            "invalid_auth": "Invalid authentication",
-            "unknown": "Unexpected error",
-            "invalid_serial": "Incorrect serial number",
-            "invalid_serial_length": "incorrect length serial number"
-        },
-        "flow_title": "{name}",
-        "step": {
-            "discovery_confirm": {
-                "description": "Do you want to set up the viaris integration for {serial} device?"
-            },
-            "user": {
-                "description": "Enter charger serial number in capital letters, please ",
-                "data": {
-                    "serial_number": "Serial number"
-                }
-            }
+  "config": {
+    "abort": {
+      "already_configured": "Device is already configured"
+    },
+    "error": {
+      "cannot_connect": "Failed to connect",
+      "invalid_auth": "Invalid authentication",
+      "unknown": "Unexpected error",
+      "invalid_serial": "Incorrect serial number",
+      "invalid_serial_length": "incorrect length serial number"
+    },
+    "flow_title": "{name}",
+    "step": {
+      "discovery_confirm": {
+        "description": "Do you want to set up the viaris integration for {serial} device?"
+      },
+      "user": {
+        "description": "Enter charger serial number in capital letters, please ",
+        "data": {
+          "serial_number": "Serial number"
         }
+      }
     }
+  },
+  "entity": {
+    "sensor": {
+      "status_con1": {
+        "name": "Status connector 1"
+      },
+      "status_con2": {
+        "name": "Status connector 2"
+      },
+      "active_en_con1": {
+        "name": "Active energy connector 1"
+      },
+      "active_en_con2": {
+        "name": "Active energy connector 2"
+      },
+      "reactive_en_con1": {
+        "name": "Reactive energy connector 1"
+      },
+      "reactive_en_con2": {
+        "name": "Reactive energy connector 2"
+      },
+      "evse_power": {
+        "name": "Charging power"
+      },
+      "total_current": {
+        "name": "Total current"
+      },
+      "home_power": {
+        "name": "Home power"
+      },
+      "total_power": {
+        "name": "Grid power (main meter)"
+      },
+      "fv_power": {
+        "name": "Solar and battery power"
+      },
+      "secondary_meter": {
+        "name": "Secondary meter detected"
+      },
+      "main_meter": {
+        "name": "Main meter detected"
+      },
+      "overload": {
+        "name": "Relative overload"
+      },
+      "active_pw_con1": {
+        "name": "Active power connector 1"
+      },
+      "active_pw_con2": {
+        "name": "Active power connector 2"
+      },
+      "reactive_pw_con1": {
+        "name": "Reactive power connector 1"
+      },
+      "reactive_pw_con2": {
+        "name": "Reactive power connector 2"
+      },
+      "current_max_pw": {
+        "name": "Current max power"
+      },
+      "grid_pw": {
+        "name": "Grid power (solar)"
+      },
+      "user_con1": {
+        "name": "User connector 1"
+      },
+      "user_con2": {
+        "name": "User connector 2"
+      },
+      "fw_app": {
+        "name": "Firmware application version"
+      },
+      "hd_version": {
+        "name": "Hardware version"
+      },
+      "fw_pw_version": {
+        "name": "Firmware power version"
+      },
+      "hd_pot_version": {
+        "name": "Hardware power version"
+      },
+      "fw_cortex_version": {
+        "name": "Firmware cortex version"
+      },
+      "schuko_present": {
+        "name": "Schuko present"
+      },
+      "rfid": {
+        "name": "RFID available"
+      },
+      "ethernet": {
+        "name": "Ethernet available"
+      },
+      "spl": {
+        "name": "SPL available"
+      },
+      "ocpp": {
+        "name": "OCPP available"
+      },
+      "modbus": {
+        "name": "Modbus available"
+      },
+      "solar": {
+        "name": "Solar available"
+      },
+      "serial_number": {
+        "name": "Serial"
+      },
+      "model": {
+        "name": "Model"
+      },
+      "mac": {
+        "name": "MAC"
+      },
+      "max_power": {
+        "name": "Max power"
+      },
+      "limit_power": {
+        "name": "Contracted power"
+      },
+      "selector_power": {
+        "name": "Selector power"
+      },
+      "keep_alive": {
+        "name": "MQTT keep alive"
+      },
+      "port": {
+        "name": "MQTT port"
+      },
+      "qos": {
+        "name": "MQTT QoS"
+      },
+      "client": {
+        "name": "MQTT client ID"
+      },
+      "user": {
+        "name": "MQTT user"
+      },
+      "ping": {
+        "name": "MQTT ping interval"
+      },
+      "url": {
+        "name": "MQTT broker"
+      },
+      "grid_power_l1": {
+        "name": "Grid power L1"
+      },
+      "grid_power_l2": {
+        "name": "Grid power L2"
+      },
+      "grid_power_l3": {
+        "name": "Grid power L3"
+      },
+      "grid_current_l1": {
+        "name": "Grid current L1"
+      },
+      "grid_current_l2": {
+        "name": "Grid current L2"
+      },
+      "grid_current_l3": {
+        "name": "Grid current L3"
+      },
+      "ev_current_l1": {
+        "name": "Charging current L1"
+      },
+      "ev_current_l2": {
+        "name": "Charging current L2"
+      },
+      "ev_current_l3": {
+        "name": "Charging current L3"
+      },
+      "ev_power_l1": {
+        "name": "Charging power L1"
+      },
+      "ev_power_l2": {
+        "name": "Charging power L2"
+      },
+      "ev_power_l3": {
+        "name": "Charging power L3"
+      },
+      "phases_in_use": {
+        "name": "Phases in use"
+      },
+      "session_energy": {
+        "name": "Session energy"
+      },
+      "session_start": {
+        "name": "Session start"
+      }
+    },
+    "binary_sensor": {
+      "plugged_conn1": {
+        "name": "Vehicle plugged in"
+      },
+      "charging_conn1": {
+        "name": "Charging"
+      },
+      "error_conn1": {
+        "name": "Charger error"
+      }
+    },
+    "switch": {
+      "start_stop_con1": {
+        "name": "Charging connector 1"
+      },
+      "start_stop_con2": {
+        "name": "Charging connector 2"
+      }
+    },
+    "number": {
+      "curr_lim_conn1": {
+        "name": "Current limit connector 1"
+      },
+      "curr_lim_conn2": {
+        "name": "Current limit connector 2"
+      },
+      "period_rt": {
+        "name": "Real-time period"
+      },
+      "timeout_rt": {
+        "name": "Real-time timeout"
+      }
+    },
+    "button": {
+      "send_cfg_rt": {
+        "name": "Refresh data"
+      }
+    },
+    "select": {
+      "phase_mode": {
+        "name": "Phase mode",
+        "state": {
+          "auto": "Automatic",
+          "single_phase": "Single-phase only",
+          "three_phase": "Three-phase only"
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Viaris options",
+        "description": "Optional. The charger web address enables the phase mode selector (local web API, same network). The threshold is the power below which the charger stays single-phase in Automatic mode.",
+        "data": {
+          "host": "Charger web address (IP)",
+          "phase_threshold_w": "Single/three-phase threshold (W)"
+        }
+      }
+    }
+  }
 }
