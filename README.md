@@ -1,151 +1,149 @@
-# home_assistant_viaris
+# Viaris EV charger for Home Assistant (fork)
 
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)   ![GitHub all releases](https://img.shields.io/github/downloads/orbis-developers/home_assistant_viaris/total)
+[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
+[![Release](https://img.shields.io/github/v/release/EnrCol/ha_viaris)](https://github.com/EnrCol/ha_viaris/releases)
 
-Home Assistant integration for monitoring Viaris UNI and COMBIPLUS model chargers with mqtt protocol.
+Home Assistant integration for **Orbis VIARIS UNI** and **VIARIS COMBIPLUS** chargers over MQTT.
 
-You can find more detailed information at https://iot.orbis.com.es/support/devices/uni/category/home-assistant
+This is a fork of [orbis-developers/home_assistant_viaris](https://github.com/orbis-developers/home_assistant_viaris)
+(0.3.2). It keeps the same entity ids, names, units and value formats, so it can replace the original
+integration without breaking automations or dashboards, and fixes several problems found in daily use.
 
-## Features
+## What is different from the original
 
-The EV Charger Integration for Home Assistant offers comprehensive information about your charger configuration, along with the necessary states and measures to effectively monitor the charging process. This integration provides valuable insights into various aspects, including active/reactive power/energy measurements, connector states, power configuration, and available analyzers, among others.
+**Fixes**
+- **Reloading the integration no longer leaves the entities without data.** A single MQTT hub per charger
+  keeps the real-time stream alive with a Home Assistant timer (no threads, no global state).
+- **Stale data is not shown as valid.** Real-time entities become *unavailable* when the charger stops
+  sending data (after `max(30 s, 3 × period + 5 s)`).
+- **The start/stop switch shows the real charging state** instead of an optimistic value that went back to
+  *unknown* after every restart.
+- **The current setting shows the value set on the charger**, survives restarts and is sent again after a
+  charger reboot (the charger otherwise restarts at 32 A).
+- Setup waits for the charger and retries if it does not answer.
 
-Users have the possibility of starting and stopping the charge.
+**Cleaner entity list**
+- Connector 2 entities only on COMBIPLUS or with a Schuko socket; the Ethernet sensor only with the Ethernet
+  option. Entities for hardware the charger does not have are removed.
+- Solar-only sensors (*Grid power (solar)*, *Solar and battery power*) appear only when the charger sends
+  their data.
+- Feature-flag and MQTT-configuration sensors are diagnostic and disabled by default on new installs.
 
-![image](https://github.com/orbis-developers/home_assistant_viaris/assets/66405397/5efeec4d-229f-4dd2-9712-7c4b0cecfefd)
-
-Current charging from the connector can be changed. This value is not retained upon charger restart and it is internally subject to the safety limitations of the charger.
-
-![image](https://github.com/orbis-developers/home_assistant_viaris/assets/66405397/d5151d27-d1f6-4e32-9e86-eb35a3946665)
-
-Configurable data update time with the Rt frame entities. Timeout = -1 means data reporting always and period indicates how often they are updated. Our recommendation is a period of 3 seconds.
-
-![image](https://github.com/orbis-developers/home_assistant_viaris/assets/66405397/e72d555b-878a-481b-965f-67fa157d27b0)
-
-
-## List of entities view
-
-This screenshot shows different entities that you can choose to make your dashboard.
-
-![image](https://github.com/user-attachments/assets/4357e418-254e-4da6-864c-7e88070dc90e)
-
-## Dashboard example view
-
-![imagen](https://github.com/HGC72/home_assistant_viaris/assets/66405397/1dae3325-d01c-411d-baef-d84fcc1614ed)
+**New**
+- Numeric per-phase sensors, phases in use, charging session, allowed current, charging limited.
+- Binary sensors: vehicle plugged in, charging, charger error.
+- **Phase mode selector** (Automatic / Single-phase only / Three-phase only) through the charger local
+  web API.
+- English and Italian translations.
 
 ## Installation
 
-Use HACS to install this custom component. Under HACS, choose Integrations and add the viaris custom repository.
+1. In Home Assistant open **Settings → Marketplace** (HACS on Home Assistant 2026.10 and older) and add this
+   repository as a custom repository, category *Integration*: `https://github.com/EnrCol/ha_viaris`.
+2. Download the latest release and restart Home Assistant.
+3. The MQTT integration must already be configured. Configure the charger to publish to the same broker
+   (charger web interface or Orbis app → MQTT).
+4. The charger is discovered automatically on MQTT (topic `XEO/VIARIS/#`), or add it from
+   **Settings → Devices & services → Add integration → Viaris** with its serial number (capital letters).
 
-## Configuration
+Replacing the original integration: remove the old files, install this fork in the same
+`custom_components/viaris` folder and restart. The existing config entry and entities are kept.
 
-To add the viaris EV charger integration, firstly the MQTT integration needs to be configured with your broker credentials. The system can automatically discover all of the devices that are connected, after switching them on and restarting Home Assistant. The discovery process is only done at the beginning when none of the devices are configured. There is another way to add the integration using the web UI, entering your charger serial number.
+## Options
 
-#### Discovering devices:
+**Settings → Devices & services → Viaris → Configure**
 
-![imagen](https://github.com/orbis-developers/home_assistant_viaris/assets/66405397/8ac0e34b-e5ee-4af8-a250-07c7dd92294a)
+| Option | Meaning |
+| ------ | ------- |
+| Charger web address (IP) | Optional. Enables the phase mode selector (local web API, same network as Home Assistant). |
+| Single/three-phase threshold (W) | Power below which the charger stays single-phase in *Automatic* mode (1400–7360 W, default 5000 W). |
 
-After that, you configure each device.
-
-#### Entering serial number:
-
-![imagen](https://github.com/HGC72/home_assistant_viaris/assets/66405397/465c169d-b4e3-43ec-8754-68f0a5c63567)
-
-Installed devices
-
-![imagen](https://github.com/orbis-developers/home_assistant_viaris/assets/66405397/e47f3b9b-ef70-46d3-b996-40fa22635158)
-
-After activating the integration the user must restart Home Assistant.
+The real-time period and timeout are set with the *Real-time period* / *Real-time timeout* entities
+(default 3 s and -1 = always).
 
 ## Entities
 
-Once your device has been configured, you will see the integration entities.
+Entity ids are unchanged from the original integration (`<domain>.<serial>_<key>`). Names below are the
+English ones; Italian names are used when Home Assistant is in Italian.
 
-![imagen](https://github.com/HGC72/home_assistant_viaris/assets/66405397/a453e0b5-7948-4942-bfbb-6d2ad0601608)
+### Control
+| Entity | Type | Notes |
+| ------ | ---- | ----- |
+| Charging connector 1 / 2 | switch | Start/stop; shows the real state (Charging / Charging: power limit). |
+| Current setting connector 1 / 2 | number | 6–32 A, value set on the charger. |
+| Phase mode | select | Only with the charger web address. See below. |
+| Refresh data | button | Asks again for the real-time stream and the charger data. |
+| Real-time period / timeout | number | Configuration. |
 
-### Sensors
+### Charging and grid (real time)
+| Entity | Unit | Notes |
+| ------ | ---- | ----- |
+| Status connector 1 / 2 | | Standby, Disconnected, Connected with permission, Charging, Charging: power limit, Paused charging, Charging finished, errors… (values in English, as in the original). |
+| Charging power | kW | Charger power. |
+| Allowed current | A | Current the charger allows right now: the set value, or lower while the power modulator limits. |
+| Phases in use | | 0, 1 or 3. |
+| Charging current L1/L2/L3 | A | |
+| Charging power L1/L2/L3 | W | Disabled by default. |
+| Session energy | kWh | Energy of the current/last session. |
+| Session start | timestamp | |
+| Grid power (main meter) | kW | Grid power measured by the main meter (e.g. TMC100). |
+| Grid power L1/L2/L3 | W | |
+| Grid current L1/L2/L3 | A | |
+| Home power | kW | Grid power minus charging power. |
+| Relative overload | | Load relative to the configured limit. |
+| Active / reactive energy connector 1 / 2 | kWh / kVarh | |
+| Main / secondary meter detected | | enable / disable. |
+| Grid power (solar), Solar and battery power | kW | Only with the charger solar mode. |
 
-| Friendly name | Category | Units | Supported | Unsupported reason |
-| ------------- | -------- | ----- | --------- | ------------------ |
-| Main meter  |   |       | :heavy_check_mark: |  |
-| Ethernet |   |  | :heavy_check_mark: | |
-| Firmware application version |   |   | :heavy_check_mark: | |
-| Firmware cortex version |   |   | :heavy_check_mark: | |
-| Firmware application version |   |   | :heavy_check_mark: |  |
-| Hardware power version |   |   | :heavy_check_mark: | |
-| Hardware version |   |   | :heavy_check_mark: |  |
-| Keep alive |   |  | :heavy_check_mark: |  |
-| Limit power |   | kW  | :heavy_check_mark: | |
-| Mac |   |   | :heavy_check_mark: | |
-| Max power |   | kW  | :heavy_check_mark: | |
-| Modbus |   |   | :heavy_check_mark: | |
-| Model |   |   | :heavy_check_mark: | |
-| Mqtt clien Id |   |   | :heavy_check_mark: | |
-| Mqtt pin Interval |   |  | :heavy_check_mark: | |
-| Mqtt port |   |   | :heavy_check_mark: | |
-| Mqtt QoS |   |   | :heavy_check_mark: | |
-| Mqtt clien Id |  |   | :heavy_check_mark: | |
-| Mqtt URL |   |   | :heavy_check_mark: | |
-| Mqtt user |   |   | :heavy_check_mark: | |
-| Ocpp |   |   | :heavy_check_mark: | |
-| Rfid |   |   | :heavy_check_mark: | |
-| Schuko present |   |   | :heavy_check_mark: | |
-| Selector power|   |   | :heavy_check_mark: | |
-| Serial |   |   | :heavy_check_mark: | |
-| Solar |   |   | :heavy_check_mark: | |
-| Spl |   |   | :heavy_check_mark: | |
-| Secondary meter |   |   | :heavy_check_mark: | |
-| Current max power |   | kW  | :heavy_check_mark: | |
-| Active energy connector 1 | `Diagnostic` | kWh   | :heavy_check_mark: | |
-| Active energy connector 2 | `Diagnostic` | kWh  || Not supported in all devices|
-| Reactive energy connector 1 | `Diagnostic` | kVarh   |:heavy_check_mark: | |
-| Reactive energy connector 2 | `Diagnostic` | kVarh   | | Not supported in all devices|
-| Evse power | `Diagnostic` | kW   | :heavy_check_mark: | |
-| Home power | `Diagnostic` | kW   | :heavy_check_mark: | |
-| Overload rel | `Diagnostic` |   | :heavy_check_mark: | |
-| Active power connector 1 | `Diagnostic` | kW|   :heavy_check_mark: | |
-| Active power connector 2 | `Diagnostic` | kW | | Not supported in all devices |
-| Reactive power connector 1 | `Diagnostic` | kVar|   :heavy_check_mark: | |
-| Reactive power connector 2 | `Diagnostic` | kVar | | Not supported in all devices|
-| Solar and battery power | `Diagnostic` | kW |    | Only supported in solar configuration |
-| Status connector 1 | `Diagnostic` |   | :heavy_check_mark: | |
-| Status connector 2 | `Diagnostic` |   | | Not supported in all devices|
-| Total Current | `Diagnostic` | A |  :heavy_check_mark: | |
-| Total Power | `Diagnostic` | kW |   :heavy_check_mark: | |
-| User connector 1 | `Diagnostic` |  | | Only supported in Rfid configuration|
-| User connector 2 | `Diagnostic` |   | | Only supported in viaris COMBIPLUS Rfid|
-| Grid power | `Diagnostic` | kW |    | Only supported in solar configuration. Positive = Import / Negative = Export |
+### Binary sensors
+Vehicle plugged in, Charging, Charger error, Charging limited (the power modulator is reducing the current).
 
-### Switches
+### Charger information
+Firmware and hardware versions, model, serial, MAC, max/contracted/selector power. Feature flags
+(*RFID / OCPP / Modbus / Solar / SPL available*, *Schuko present*) and MQTT configuration are diagnostic
+and disabled by default: the flags say whether the feature exists, not whether it is enabled.
 
-| Friendly name | Category | Supported | Unsupported reason |
-| ------------- | -------- | ----- | ------------------ |
-| Start connector 1 charging | `config` | :heavy_check_mark: | |
-| Start connector 2 charging | `config` | :heavy_check_mark: | |
+## Phase mode selector
 
-### Numbers
-| Friendly name | Category | Units | Supported | Unsupported reason |
-| ------------- | -------- | ----- | --------- | ------------------ |
-| Current limit connector 1 | `control` | A | :heavy_check_mark: ||
-| Current limit connector 2 | `control` | A | :heavy_check_mark: |Supported in viaris COMBIPLUS|
-| Rt frame period| `control` | s | :heavy_check_mark: ||
-| Rt frame timeout| `control` | s | :heavy_check_mark: ||
+The charger has no command to force single- or three-phase charging. It switches by itself depending on the
+available power, using two settings of its local web API (`modules/modulator`): automatic switching on/off
+and the switching threshold. The selector maps three modes onto them:
 
-### Button
-| Friendly name | Category | Supported | Unsupported reason |
-| ------------- | -------- | ----- | ------------------ |
-| Send rt config | `config` | :heavy_check_mark: | |
+| Mode | Charger setting |
+| ---- | --------------- |
+| Automatic | switching on, threshold from the options |
+| Single-phase only | switching on, threshold 7360 W (32 A) |
+| Three-phase only | switching off |
 
+- Changes are **refused while a session is running** (charging, power limit or paused).
+- The new mode applies from the **next charging session**.
+- Two writes a few seconds apart can be rejected by the charger: wait a moment and try again.
 
+## How the charger limits power
 
+With a main meter (e.g. TMC100 at the grid connection) and the power modulator enabled, the charger never
+exceeds the contracted power set on it: it lowers the current when the house consumes more and raises it
+again up to the *current setting*, never above. *Charging limited* and *Allowed current* show when this
+happens. Automations only need to choose the current setting; the charger protects the meter.
 
+## Known limits
 
+- The phase mode semantics (Three-phase only = switching off; Single-phase only = 7360 W threshold) are
+  verified on the charger configuration, not yet across many charging sessions.
+- After writing the phase mode the selector keeps the new value for 2 minutes without re-reading the charger.
+- Tested on a VIARIS UNI, firmware 7.7.34, Home Assistant 2026.11. COMBIPLUS support is inherited from the
+  original code and not tested on a real device.
 
+## Development
 
+```bash
+pip install pytest-homeassistant-custom-component
+pytest
+```
 
+Tests use an anonymised real-time frame from a VIARIS UNI (`tests/fixtures/rt_charging.json`).
 
+## Credits
 
-
-
-
-
+Original integration by Orbis ([orbis-developers/home_assistant_viaris](https://github.com/orbis-developers/home_assistant_viaris)).
+Product information: <https://iot.orbis.com.es/support/devices/uni/category/home-assistant>.
