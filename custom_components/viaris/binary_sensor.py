@@ -26,6 +26,8 @@ class ViarisBinarySensorEntityDescription(
 
     domain: str = "binary_sensor"
     is_on_fn: Callable[[int], bool] = lambda state: False
+    # Read from the hub instead of the connector state, when set.
+    hub_fn: Callable[[ViarisHub], bool | None] | None = None
 
 
 BINARY_SENSORS: tuple[ViarisBinarySensorEntityDescription, ...] = (
@@ -46,6 +48,12 @@ BINARY_SENSORS: tuple[ViarisBinarySensorEntityDescription, ...] = (
         translation_key="error_conn1",
         device_class=BinarySensorDeviceClass.PROBLEM,
         is_on_fn=lambda state: state in ERROR_STATES,
+    ),
+    ViarisBinarySensorEntityDescription(
+        key="limited_conn1",
+        translation_key="limited_conn1",
+        icon="mdi:speedometer-slow",
+        hub_fn=lambda hub: hub.charge_limited(1) if hub.connector_state(1) in (5, 6) else False,
     ),
 )
 
@@ -80,5 +88,8 @@ class ViarisBinarySensor(ViarisEntity, BinarySensorEntity):
 
     @callback
     def _update_from_hub(self) -> None:
+        if self.entity_description.hub_fn is not None:
+            self._attr_is_on = self.entity_description.hub_fn(self.hub)
+            return
         state = self.hub.connector_state(1)
         self._attr_is_on = None if state is None else self.entity_description.is_on_fn(state)

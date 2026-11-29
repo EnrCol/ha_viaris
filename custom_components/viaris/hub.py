@@ -274,6 +274,27 @@ class ViarisHub:
                 return int(spl["phaseCount"])
         return 0
 
+    def assigned_current(self, index: int = 1) -> float | None:
+        """Current the charger allows right now, in A (set value or lower)."""
+        element = self.connector(index)
+        if element is None:
+            return None
+        value = (element.get("now") or {}).get("assignment")
+        try:
+            return round(float(value) / 1000, 1)
+        except (TypeError, ValueError):
+            return None
+
+    def charge_limited(self, index: int = 1) -> bool | None:
+        """True while the power modulator is reducing the charging current."""
+        process = self.charge_process(index)
+        if not process:
+            return None
+        assignment = process.get("assignment") or {}
+        if "limited" not in assignment:
+            return None
+        return bool(assignment["limited"])
+
     def charge_process(self, index: int = 1) -> dict[str, Any] | None:
         """Current or last charging session data of a connector."""
         element = self.connector(index)
@@ -358,6 +379,7 @@ class ViarisHub:
     def _on_init_boot(self, message: mqtt.ReceiveMessage) -> None:
         """The charger rebooted: ask again for everything."""
         self._on_boot(message)
+        async_dispatcher_send(self.hass, signal_update(self.serial, "reboot"))
         self.hass.async_create_task(self.async_request_rt())
         self.hass.async_create_task(self.async_request_static_data())
 
