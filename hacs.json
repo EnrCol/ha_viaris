@@ -2,5 +2,12 @@
   "name": "viaris",
   "content_in_root": false,
   "render_readme": true,
-  "domains": ["sensor"]
+  "domains": [
+    "binary_sensor",
+    "button",
+    "number",
+    "select",
+    "sensor",
+    "switch"
+  ]
 }
