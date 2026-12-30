@@ -118,6 +118,8 @@ def _status(hub: ViarisHub, index: int) -> str | None:
     element = hub.connector(index)
     if element is None:
         return "Disabled"
+    if element.get("state") is None:
+        return None
     name = element.get("connectorName", "")
     table = ChargerStatusCodes.schuko if name.startswith("schuko") else ChargerStatusCodes.mennekes
     try:

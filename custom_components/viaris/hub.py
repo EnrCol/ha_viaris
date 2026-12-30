@@ -26,10 +26,14 @@ from homeassistant.util.json import json_loads
 
 from .const import (
     BUSY_STATES,
+    CHARGING_STATES,
     CONF_HOST,
     CONF_RT_PERIOD,
     CONF_RT_TIMEOUT,
     CONF_SERIAL_NUMBER,
+    CONNECTOR_ANSWER_SECONDS,
+    CONNECTOR_FROZEN_SECONDS,
+    CONNECTOR_POLL_SECONDS,
     DEFAULT_RT_PERIOD,
     DEFAULT_RT_TIMEOUT,
     DEFAULT_TOPIC_PREFIX,
@@ -102,6 +106,13 @@ class ViarisHub:
         self._boot_event = asyncio.Event()
         self._unsubs: list[Callable[[], None]] = []
         self._was_fresh = False
+        # Frozen connector data (see _corrected_rt)
+        self._rt_message: dict[str, Any] | None = None
+        self._frozen_since: dict[int, float] = {}
+        self._frozen_state: dict[int, Any] = {}
+        self._frozen_logged: set[int] = set()
+        self._evsm_time: dict[int, float] = {}
+        self._last_evsm_request = 0.0
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -168,6 +179,14 @@ class ViarisHub:
         payload = json_dumps({"idTrans": 0})
         await mqtt.async_publish(self.hass, self.topics["boot_get"], payload)
         await mqtt.async_publish(self.hass, self.topics["mqtt_cfg_get"], payload)
+        await mqtt.async_publish(self.hass, self.topics["evsm1_get"], payload)
+        if self.has_second_mennekes_topics:
+            await mqtt.async_publish(self.hass, self.topics["evsm2_get"], payload)
+
+    async def async_request_connectors(self) -> None:
+        """Ask the connector modules for their own state."""
+        payload = json_dumps({"idTrans": 0})
+        self._last_evsm_request = time.monotonic()
         await mqtt.async_publish(self.hass, self.topics["evsm1_get"], payload)
         if self.has_second_mennekes_topics:
             await mqtt.async_publish(self.hass, self.topics["evsm2_get"], payload)
@@ -322,6 +341,106 @@ class ViarisHub:
         return element.get("chargeProcess")
 
     # ------------------------------------------------------------------
+    # Frozen connector data
+    # ------------------------------------------------------------------
+    def _connector_index(self, element: dict[str, Any]) -> int | None:
+        """Index of a frame element that has its own state topic."""
+        name = element.get("connectorName", "")
+        if name in ("mennekes", "mennekes1"):
+            return 1
+        if name == "mennekes2" and self.has_second_mennekes_topics:
+            return 2
+        return None
+
+    @staticmethod
+    def _is_frozen(message: dict[str, Any], element: dict[str, Any]) -> bool:
+        """True when the connector reading is much older than its frame."""
+        try:
+            sent = int(message["header"]["timestamp"])
+            read = int(element["now"]["timestamp"])
+        except (KeyError, TypeError, ValueError):
+            return False
+        return sent - read > CONNECTOR_FROZEN_SECONDS
+
+    def _module_state(self, index: int, now: float) -> int | None:
+        """Recent state reported by the connector module itself."""
+        received = self._evsm_time.get(index)
+        if received is None or now - received > 3 * CONNECTOR_POLL_SECONDS:
+            return None
+        try:
+            return int(self.evsm[index]["stat"]["state"])
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    def _corrected_rt(self, message: dict[str, Any]) -> dict[str, Any]:
+        """Frame data, without trusting frozen connector readings.
+
+        The charger can keep streaming fresh grid values while the connector
+        part is stuck on an old reading ("Charging", 2.7 kW) even after the
+        car has left. Its ``now.timestamp`` stops too, which gives it away.
+        In that case the state comes from the connector module; the power is
+        0 when it is not charging and unknown when it is.
+        """
+        data = message["data"]
+        now = time.monotonic()
+        elements = []
+        corrected = False
+        for element in data.get("elements") or []:
+            index = self._connector_index(element)
+            if index is None or not self._is_frozen(message, element):
+                if index is not None:
+                    self._frozen_since.pop(index, None)
+                    if index in self._frozen_logged:
+                        self._frozen_logged.discard(index)
+                        _LOGGER.warning(
+                            "Connector %s of %s sends live data again", index, self.serial
+                        )
+                elements.append(element)
+                continue
+            if index not in self._frozen_since or self._frozen_state[index] != element.get("state"):
+                # Just frozen, or the frame state moved: an older answer of
+                # the module does not count, ask again right away.
+                self._frozen_since[index] = now
+                self._frozen_state[index] = element.get("state")
+                self._evsm_time.pop(index, None)
+                self._last_evsm_request = now - CONNECTOR_POLL_SECONDS - 1
+            since = self._frozen_since[index]
+            state = self._module_state(index, now)
+            if state is None and now - since < CONNECTOR_ANSWER_SECONDS:
+                # The module has just been asked: do not flicker meanwhile.
+                elements.append(element)
+                continue
+            if state != element.get("state") and index not in self._frozen_logged:
+                self._frozen_logged.add(index)
+                _LOGGER.warning(
+                    "Connector %s of %s is stuck on an old reading (state %s); "
+                    "the connector module reports state %s",
+                    index, self.serial, element.get("state"), state,
+                )
+            corrected = True
+            known_idle = state is not None and state not in CHARGING_STATES
+            reading = {
+                **element["now"],
+                **dict.fromkeys(("current", "aPow", "rPow"), [0, 0, 0] if known_idle else None),
+            }
+            if not known_idle:
+                reading["assignment"] = None
+            elements.append({**element, "state": state, "now": reading})
+        if not corrected:
+            return data
+
+        power: float | None = 0
+        for element in elements:
+            values = (element.get("now") or {}).get("aPow", [])
+            if values is None:
+                power = None
+                break
+            power += sum(values)
+        total = data.get("totalPower")
+        home = None if power is None or total is None else max(total - power, 0)
+        return {**data, "elements": elements, "evsePower": power, "homePower": home}
+
+    # ------------------------------------------------------------------
     # Local HTTP API (phase switching settings)
     # ------------------------------------------------------------------
     @property
@@ -364,7 +483,8 @@ class ViarisHub:
     # MQTT callbacks
     # ------------------------------------------------------------------
     @staticmethod
-    def _parse(payload: Any) -> dict[str, Any] | None:
+    def _parse_message(payload: Any) -> dict[str, Any] | None:
+        """Whole message (header and data), or None when it is not valid."""
         try:
             data = json_loads(payload)
         except ValueError:
@@ -372,15 +492,20 @@ class ViarisHub:
             return None
         if not isinstance(data, dict):
             return None
-        inner = data.get("data")
-        return inner if isinstance(inner, dict) else None
+        return data if isinstance(data.get("data"), dict) else None
+
+    @classmethod
+    def _parse(cls, payload: Any) -> dict[str, Any] | None:
+        message = cls._parse_message(payload)
+        return None if message is None else message["data"]
 
     @callback
     def _on_rt(self, message: mqtt.ReceiveMessage) -> None:
-        data = self._parse(message.payload)
-        if data is None:
+        parsed = self._parse_message(message.payload)
+        if parsed is None:
             return
-        self.rt = data
+        self._rt_message = parsed
+        self.rt = self._corrected_rt(parsed)
         self._last_rt = time.monotonic()
         self._was_fresh = True
         async_dispatcher_send(self.hass, signal_update(self.serial, "rt"))
@@ -417,6 +542,10 @@ class ViarisHub:
             if data is None:
                 return
             self.evsm[index] = data
+            self._evsm_time[index] = time.monotonic()
+            if index in self._frozen_since and self._rt_message is not None:
+                self.rt = self._corrected_rt(self._rt_message)
+                async_dispatcher_send(self.hass, signal_update(self.serial, "rt"))
             async_dispatcher_send(self.hass, signal_update(self.serial, f"evsm{index}"))
 
         return handler
@@ -428,6 +557,12 @@ class ViarisHub:
         quiet = self._last_rt is None or now - self._last_rt > period + 2
         if quiet and now - self._last_rt_request > period + 2:
             await self.async_request_rt()
+        if (
+            self._frozen_since
+            and not quiet
+            and now - self._last_evsm_request > CONNECTOR_POLL_SECONDS
+        ):
+            await self.async_request_connectors()
         if self._was_fresh and not self.rt_fresh:
             self._was_fresh = False
             _LOGGER.warning("No real-time data from %s: entities unavailable", self.serial)

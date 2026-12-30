@@ -16,6 +16,10 @@ integration without breaking automations or dashboards, and fixes several proble
   keeps the real-time stream alive with a Home Assistant timer (no threads, no global state).
 - **Stale data is not shown as valid.** Real-time entities become *unavailable* when the charger stops
   sending data (after `max(30 s, 3 × period + 5 s)`).
+- **A connector stuck on an old reading is not trusted.** The charger can keep sending fresh grid values while
+  the connector part stays on "Charging" after the car has left. When that reading is more than 60 s older than
+  its frame, the state is read from the connector module; charging power is 0 if it is not charging, *unavailable*
+  if it is.
 - **The start/stop switch shows the real charging state** instead of an optimistic value that went back to
   *unknown* after every restart.
 - **The current setting shows the value set on the charger**, survives restarts and is sent again after a

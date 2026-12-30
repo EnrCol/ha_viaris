@@ -384,3 +384,116 @@ async def test_reboot_resends_current(hass: HomeAssistant, mqtt_mock) -> None:
     await hass.async_block_till_done()
     sent = [c[0] for c in mqtt_mock.async_publish.call_args_list if c[0][0] == f"{SET}/value/mennekes"]
     assert sent and json.loads(sent[-1][1])["data"]["stat"]["ampacitySmCh"] == 12000
+
+
+# ---------------------------------------------------------------- 0.5.3
+def _frozen(age: int = 74343) -> dict:
+    """Frame seen on 2026-12-30: live grid values, connector stuck charging."""
+    frame = _rt(
+        totalPower=801, totalPowerByPhase=[210, 199, 391], homePower=591, evsePower=2722
+    )
+    element = frame["data"]["elements"][0]
+    element.pop("chargeProcess")
+    element["state"] = 5
+    element["now"].update(
+        timestamp=frame["header"]["timestamp"] - age, active=11891291,
+        assignment=12000, current=[11764, 0, 0], aPow=[2723, 0, 0], rPow=[346, 0, 0],
+    )
+    return frame
+
+
+def _module(state: int) -> dict:
+    return {"data": {"uid": 15, "name": "mennekes", "stat": {"event": 1, "state": state, "user": ""}}}
+
+
+def _state(hass: HomeAssistant, entity: str) -> str:
+    domain, key = entity.split(".")
+    return hass.states.get(f"{domain}.{PREFIX}_{key}").state
+
+
+async def test_frozen_connector_car_gone(hass: HomeAssistant, mqtt_mock) -> None:
+    """Stuck on Charging with no car: the connector module is right."""
+    await _setup(hass, mqtt_mock)
+    _fire(hass, f"{STAT}/streamrt/modulator", _frozen())
+    await hass.async_block_till_done()
+    # Until the module answers nothing changes (no flicker)
+    assert _state(hass, "sensor.status_conn1") == "Charging"
+
+    _fire(hass, f"{STAT}/value/evsm/mennekes", _module(1))
+    await hass.async_block_till_done()
+    for _ in range(2):
+        assert _state(hass, "sensor.status_conn1") == "Disconnected"
+        assert _state(hass, "binary_sensor.plugged_conn1") == "off"
+        assert _state(hass, "binary_sensor.charging_conn1") == "off"
+        assert _state(hass, "switch.start_stop_conn1") == "off"
+        assert float(_state(hass, "sensor.evse_power")) == 0
+        assert _state(hass, "sensor.home_power") == "0.8"
+        assert _state(hass, "sensor.ev_current_l1") == "0.0"
+        assert _state(hass, "sensor.phases_in_use") == "0"
+        assert _state(hass, "sensor.active_energy_conn1") == "11891.29"
+        _fire(hass, f"{STAT}/streamrt/modulator", _frozen())
+        await hass.async_block_till_done()
+
+
+async def test_frozen_connector_still_charging(hass: HomeAssistant, mqtt_mock) -> None:
+    """Really charging but stuck: state kept, power unknown rather than old."""
+    await _setup(hass, mqtt_mock)
+    _fire(hass, f"{STAT}/streamrt/modulator", _frozen())
+    _fire(hass, f"{STAT}/value/evsm/mennekes", _module(5))
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor.status_conn1") == "Charging"
+    assert _state(hass, "sensor.phases_in_use") == "1"
+    for key in ("evse_power", "home_power", "ev_current_l1", "assigned_current"):
+        assert _state(hass, f"sensor.{key}") == STATE_UNAVAILABLE, key
+    assert _state(hass, "sensor.total_power") == "0.8"
+
+    # The charger recovers: live values again
+    _fire(hass, f"{STAT}/streamrt/modulator", _frozen(age=3))
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor.evse_power") == "2.72"
+
+
+async def test_frozen_connector_module_silent(hass: HomeAssistant, mqtt_mock) -> None:
+    """No answer from the module: ask for it, then report unavailable."""
+    await _setup(hass, mqtt_mock)
+    _fire(hass, f"{STAT}/streamrt/modulator", _frozen())
+    await hass.async_block_till_done()
+    mqtt_mock.async_publish.reset_mock()
+
+    base = time.monotonic()
+    with patch("custom_components.viaris.hub.time.monotonic", return_value=base + 40):
+        _fire(hass, f"{STAT}/streamrt/modulator", _frozen())
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=3))
+        await hass.async_block_till_done()
+        asked = [c for c in mqtt_mock.async_publish.call_args_list
+                 if c[0][0] == f"{BASE}/get/0/{SERIAL}/value/evsm/mennekes"]
+        assert len(asked) == 1
+        assert _state(hass, "sensor.status_conn1") == STATE_UNAVAILABLE
+        assert _state(hass, "binary_sensor.plugged_conn1") == STATE_UNAVAILABLE
+        assert _state(hass, "sensor.total_power") == "0.8"
+
+
+async def test_live_connector_ignores_module(hass: HomeAssistant, mqtt_mock) -> None:
+    """With live readings the frame wins, as before."""
+    await _setup(hass, mqtt_mock)
+    _fire(hass, f"{STAT}/value/evsm/mennekes", _module(1))
+    _fire(hass, f"{STAT}/streamrt/modulator", _frozen(age=3))
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor.status_conn1") == "Charging"
+    assert _state(hass, "sensor.evse_power") == "2.72"
+
+
+async def test_frozen_timestamp_state_change(hass: HomeAssistant, mqtt_mock) -> None:
+    """A new state in the frame is shown at once even if the reading is old."""
+    await _setup(hass, mqtt_mock)
+    idle = _frozen()
+    idle["data"]["elements"][0]["state"] = 1
+    _fire(hass, f"{STAT}/streamrt/modulator", idle)
+    _fire(hass, f"{STAT}/value/evsm/mennekes", _module(1))
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor.status_conn1") == "Disconnected"
+
+    idle["data"]["elements"][0]["state"] = 4
+    _fire(hass, f"{STAT}/streamrt/modulator", idle)
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor.status_conn1") == "Connected with permission"
