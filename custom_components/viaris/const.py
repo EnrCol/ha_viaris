@@ -68,6 +68,7 @@ START_STOP_CONN2_KEY = "start_stop_conn2"
 CURRENT_LIMIT_CONN1_KEY = "curr_lim_conn1"
 CURRENT_LIMIT_CONN2_KEY = "curr_lim_conn2"
 SEND_CFG_RT = "send_cfg_rt"
+REBOOT_KEY = "reboot"
 PERIOD_RT_KEY = "period_rt"
 TIMEOUT_RT_KEY = "timeout_rt"
 STATE_CHARGING = 5
@@ -111,6 +112,15 @@ CONF_RT_TIMEOUT = "rt_timeout"
 DEFAULT_RT_PERIOD = 3
 DEFAULT_RT_TIMEOUT = -1
 RT_STALE_MIN_SECONDS = 30
+# 0.5.3: the charger can keep streaming with the connector data frozen
+CONNECTOR_FROZEN_SECONDS = 60
+CONNECTOR_POLL_SECONDS = 30
+CONNECTOR_ANSWER_SECONDS = 10
+# 0.5.3: current set on the charger, read again when the stream (re)starts
+DEFAULT_CURRENT_MA = 32000  # value after a charger reboot
+CURRENT_CHECK_ATTEMPTS = 6
+CURRENT_CHECK_SECONDS = 10
+SCHUKO_LOAD_STATE = 14
 BOOT_WAIT_SECONDS = 20
 
 # Entity keys that exist only when the charger has a second outlet
@@ -137,4 +147,5 @@ PHASE_MODE_THREE = "three_phase"
 PHASE_MODES = (PHASE_MODE_AUTO, PHASE_MODE_SINGLE, PHASE_MODE_THREE)
 PLUGGED_STATES = (3, 4, 5, 6, 7, 8)
 ERROR_STATES = (9, 10, 11, 12, 13, 35)
+CHARGING_STATES = (5, 6)
 BUSY_STATES = (5, 6, 7)  # charging, power limit, paused

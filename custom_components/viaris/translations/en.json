@@ -254,6 +254,9 @@
     "button": {
       "send_cfg_rt": {
         "name": "Refresh data"
+      },
+      "reboot": {
+        "name": "Restart charger"
       }
     },
     "select": {
@@ -271,7 +274,7 @@
     "step": {
       "init": {
         "title": "Viaris options",
-        "description": "Optional. The charger web address enables the phase mode selector (local web API, same network). The threshold is the power below which the charger stays single-phase in Automatic mode.",
+        "description": "Optional. The charger web address enables the phase mode selector, the restart button and the check of the current setting (local web API, same network). The threshold is the power below which the charger stays single-phase in Automatic mode.",
         "data": {
           "host": "Charger web address (IP)",
           "phase_threshold_w": "Single/three-phase threshold (W)"

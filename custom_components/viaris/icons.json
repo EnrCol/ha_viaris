@@ -213,6 +213,9 @@
     "button": {
       "send_cfg_rt": {
         "default": "mdi:package-up"
+      },
+      "reboot": {
+        "default": "mdi:restart"
       }
     }
   }

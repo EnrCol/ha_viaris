@@ -8,14 +8,18 @@ from pathlib import Path
 import time
 from unittest.mock import patch
 
+import aiohttp
 from homeassistant.const import STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
+import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_fire_mqtt_message,
     async_fire_time_changed,
+    mock_restore_cache_with_extra_data,
 )
 
 DOMAIN = "viaris"
@@ -309,8 +313,6 @@ async def test_phase_mode_select(hass: HomeAssistant, mqtt_mock, aioclient_mock)
     # Charging (fixture state 5): refused
     _fire(hass, f"{STAT}/streamrt/modulator", RT)
     await hass.async_block_till_done()
-    import pytest
-    from homeassistant.exceptions import HomeAssistantError
     with pytest.raises(HomeAssistantError):
         await hass.services.async_call(
             "select", "select_option", {"entity_id": entity_id, "option": "single_phase"},
@@ -384,3 +386,245 @@ async def test_reboot_resends_current(hass: HomeAssistant, mqtt_mock) -> None:
     await hass.async_block_till_done()
     sent = [c[0] for c in mqtt_mock.async_publish.call_args_list if c[0][0] == f"{SET}/value/mennekes"]
     assert sent and json.loads(sent[-1][1])["data"]["stat"]["ampacitySmCh"] == 12000
+
+
+# ---------------------------------------------------------------- 0.5.3
+def _frozen(age: int = 74343) -> dict:
+    """Frame seen on 2026-12-30: live grid values, connector stuck charging."""
+    frame = _rt(
+        totalPower=801, totalPowerByPhase=[210, 199, 391], homePower=591, evsePower=2722
+    )
+    element = frame["data"]["elements"][0]
+    element.pop("chargeProcess")
+    element["state"] = 5
+    element["now"].update(
+        timestamp=frame["header"]["timestamp"] - age, active=11891291,
+        assignment=12000, current=[11764, 0, 0], aPow=[2723, 0, 0], rPow=[346, 0, 0],
+    )
+    return frame
+
+
+def _module(state: int) -> dict:
+    return {"data": {"uid": 15, "name": "mennekes", "stat": {"event": 1, "state": state, "user": ""}}}
+
+
+def _state(hass: HomeAssistant, entity: str) -> str:
+    domain, key = entity.split(".")
+    return hass.states.get(f"{domain}.{PREFIX}_{key}").state
+
+
+async def test_frozen_connector_car_gone(hass: HomeAssistant, mqtt_mock) -> None:
+    """Stuck on Charging with no car: the connector module is right."""
+    await _setup(hass, mqtt_mock)
+    _fire(hass, f"{STAT}/streamrt/modulator", _frozen())
+    await hass.async_block_till_done()
+    # Until the module answers nothing changes (no flicker)
+    assert _state(hass, "sensor.status_conn1") == "Charging"
+
+    _fire(hass, f"{STAT}/value/evsm/mennekes", _module(1))
+    await hass.async_block_till_done()
+    for _ in range(2):
+        assert _state(hass, "sensor.status_conn1") == "Disconnected"
+        assert _state(hass, "binary_sensor.plugged_conn1") == "off"
+        assert _state(hass, "binary_sensor.charging_conn1") == "off"
+        assert _state(hass, "switch.start_stop_conn1") == "off"
+        assert float(_state(hass, "sensor.evse_power")) == 0
+        assert _state(hass, "sensor.home_power") == "0.8"
+        assert _state(hass, "sensor.ev_current_l1") == "0.0"
+        assert _state(hass, "sensor.phases_in_use") == "0"
+        assert _state(hass, "sensor.active_energy_conn1") == "11891.29"
+        _fire(hass, f"{STAT}/streamrt/modulator", _frozen())
+        await hass.async_block_till_done()
+
+
+async def test_frozen_connector_still_charging(hass: HomeAssistant, mqtt_mock) -> None:
+    """Really charging but stuck: state kept, power unknown rather than old."""
+    await _setup(hass, mqtt_mock)
+    _fire(hass, f"{STAT}/streamrt/modulator", _frozen())
+    _fire(hass, f"{STAT}/value/evsm/mennekes", _module(5))
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor.status_conn1") == "Charging"
+    assert _state(hass, "sensor.phases_in_use") == "1"
+    for key in ("evse_power", "home_power", "ev_current_l1", "assigned_current"):
+        assert _state(hass, f"sensor.{key}") == STATE_UNAVAILABLE, key
+    assert _state(hass, "sensor.total_power") == "0.8"
+
+    # The charger recovers: live values again
+    _fire(hass, f"{STAT}/streamrt/modulator", _frozen(age=3))
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor.evse_power") == "2.72"
+
+
+async def test_frozen_connector_module_silent(hass: HomeAssistant, mqtt_mock) -> None:
+    """No answer from the module: ask for it, then report unavailable."""
+    await _setup(hass, mqtt_mock)
+    _fire(hass, f"{STAT}/streamrt/modulator", _frozen())
+    await hass.async_block_till_done()
+    mqtt_mock.async_publish.reset_mock()
+
+    base = time.monotonic()
+    with patch("custom_components.viaris.hub.time.monotonic", return_value=base + 40):
+        _fire(hass, f"{STAT}/streamrt/modulator", _frozen())
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=3))
+        await hass.async_block_till_done()
+        asked = [c for c in mqtt_mock.async_publish.call_args_list
+                 if c[0][0] == f"{BASE}/get/0/{SERIAL}/value/evsm/mennekes"]
+        assert len(asked) == 1
+        assert _state(hass, "sensor.status_conn1") == STATE_UNAVAILABLE
+        assert _state(hass, "binary_sensor.plugged_conn1") == STATE_UNAVAILABLE
+        assert _state(hass, "sensor.total_power") == "0.8"
+
+
+async def test_live_connector_ignores_module(hass: HomeAssistant, mqtt_mock) -> None:
+    """With live readings the frame wins, as before."""
+    await _setup(hass, mqtt_mock)
+    _fire(hass, f"{STAT}/value/evsm/mennekes", _module(1))
+    _fire(hass, f"{STAT}/streamrt/modulator", _frozen(age=3))
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor.status_conn1") == "Charging"
+    assert _state(hass, "sensor.evse_power") == "2.72"
+
+
+async def test_frozen_timestamp_state_change(hass: HomeAssistant, mqtt_mock) -> None:
+    """A new state in the frame is shown at once even if the reading is old."""
+    await _setup(hass, mqtt_mock)
+    idle = _frozen()
+    idle["data"]["elements"][0]["state"] = 1
+    _fire(hass, f"{STAT}/streamrt/modulator", idle)
+    _fire(hass, f"{STAT}/value/evsm/mennekes", _module(1))
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor.status_conn1") == "Disconnected"
+
+    idle["data"]["elements"][0]["state"] = 4
+    _fire(hass, f"{STAT}/streamrt/modulator", idle)
+    await hass.async_block_till_done()
+    assert _state(hass, "sensor.status_conn1") == "Connected with permission"
+
+
+HOST = "http://192.0.2.10"
+CURRENT = f"number.{PREFIX}_curr_lim_conn1"
+
+
+def _elements(milliamps: int) -> list:
+    return [{"name": "mennekes", "data": {"uid": 16, "stat": {"ampacity": 32, "ampacitySmCh": milliamps}}}]
+
+
+def _currents_sent(mqtt_mock) -> list[int]:
+    return [
+        json.loads(c[0][1])["data"]["stat"]["ampacitySmCh"]
+        for c in mqtt_mock.async_publish.call_args_list
+        if c[0][0] == f"{SET}/value/mennekes"
+    ]
+
+
+def _restore(hass: HomeAssistant, amps: float) -> None:
+    mock_restore_cache_with_extra_data(
+        hass,
+        [(
+            State(CURRENT, str(amps)),
+            {"native_value": amps, "native_min_value": 6, "native_max_value": 32,
+             "native_step": 0.1, "native_unit_of_measurement": "A"},
+        )],
+    )
+
+
+def _idle(state: int = 1) -> dict:
+    frame = _rt()
+    frame["data"]["elements"][0]["state"] = state
+    return frame
+
+
+async def test_restart_missed_resends_current(hass: HomeAssistant, mqtt_mock, aioclient_mock) -> None:
+    """Seen on 2026-12-30: charger and Home Assistant restarted together."""
+    _restore(hass, 12.0)
+    aioclient_mock.get(f"{HOST}/modules/modulator?level=cfg", json=MODULATOR_CFG)
+    aioclient_mock.get(f"{HOST}/elements?level=stat", json=_elements(32000))
+    await _setup_with_host(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _currents_sent(mqtt_mock) == [12000]
+    _fire(hass, f"{STAT}/streamrt/modulator", _idle())
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(CURRENT).state == "12.0"
+
+
+async def test_current_check_leaves_other_values(hass: HomeAssistant, mqtt_mock, aioclient_mock) -> None:
+    """Same value: nothing sent. Another value (app): shown, not overwritten."""
+    _restore(hass, 12.0)
+    aioclient_mock.get(f"{HOST}/modules/modulator?level=cfg", json=MODULATOR_CFG)
+    aioclient_mock.get(f"{HOST}/elements?level=stat", json=_elements(12000))
+    await _setup_with_host(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _currents_sent(mqtt_mock) == []
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{HOST}/elements?level=stat", json=_elements(10000))
+    _fire(hass, f"{STAT}/streamrt/modulator", _idle())
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert _currents_sent(mqtt_mock) == []
+    assert hass.states.get(CURRENT).state == "10.0"
+
+
+async def test_current_check_retries_while_charging(hass: HomeAssistant, mqtt_mock, aioclient_mock) -> None:
+    """Web server not ready yet: the 32 A of the frames are not adopted."""
+    _restore(hass, 12.0)
+    aioclient_mock.get(f"{HOST}/modules/modulator?level=cfg", json=MODULATOR_CFG)
+    aioclient_mock.get(f"{HOST}/elements?level=stat", exc=TimeoutError())
+    with patch("custom_components.viaris.number.CURRENT_CHECK_SECONDS", 0.2):
+        await _setup_with_host(hass)
+        frame = _rt()
+        frame["data"]["elements"][0]["now"]["assignment"] = 32000
+        frame["data"]["elements"][0]["chargeProcess"]["assignment"]["limited"] = False
+        _fire(hass, f"{STAT}/streamrt/modulator", frame)
+        await hass.async_block_till_done()
+        assert hass.states.get(CURRENT).state == "12.0"
+        aioclient_mock.clear_requests()
+        aioclient_mock.get(f"{HOST}/elements?level=stat", json=_elements(32000))
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert _currents_sent(mqtt_mock) == [12000]
+
+
+async def test_reboot_button(hass: HomeAssistant, mqtt_mock, aioclient_mock) -> None:
+    """Refused when charging or unknown, only a plain restart when idle."""
+    aioclient_mock.get(f"{HOST}/modules/modulator?level=cfg", json=MODULATOR_CFG)
+    aioclient_mock.get(f"{HOST}/elements?level=stat", json=_elements(12000))
+    aioclient_mock.post(f"{HOST}/reset/sys", json={})
+    await _setup_with_host(hass)
+
+    async def press() -> None:
+        await hass.services.async_call(
+            "button", "press", {"entity_id": f"button.{PREFIX}_reboot"}, blocking=True
+        )
+
+    def posts() -> list:
+        return [c[2] for c in aioclient_mock.mock_calls if c[0].upper() == "POST"]
+
+    with pytest.raises(HomeAssistantError, match="unknown"):
+        await press()
+    for state in (5, 6, 7):
+        _fire(hass, f"{STAT}/streamrt/modulator", _idle(state))
+        await hass.async_block_till_done()
+        with pytest.raises(HomeAssistantError, match="no charging session"):
+            await press()
+    assert posts() == []
+
+    # Stuck on Charging, but the connector module says that the car has left
+    _fire(hass, f"{STAT}/streamrt/modulator", _frozen())
+    _fire(hass, f"{STAT}/value/evsm/mennekes", _module(1))
+    await hass.async_block_till_done()
+    await press()
+    assert posts() == [{"timeout": 1000, "type": "hard"}]
+
+    # The charger may go down before it answers; an unreachable one is an error
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(f"{HOST}/reset/sys", exc=aiohttp.ServerDisconnectedError())
+    await press()
+    aioclient_mock.clear_requests()
+    aioclient_mock.post(f"{HOST}/reset/sys", exc=TimeoutError())
+    with pytest.raises(HomeAssistantError):
+        await press()
+
+
+async def test_no_reboot_button_without_host(hass: HomeAssistant, mqtt_mock) -> None:
+    """Without the web address there is no restart button."""
+    await _setup(hass, mqtt_mock)
+    assert hass.states.get(f"button.{PREFIX}_reboot") is None

@@ -8,8 +8,10 @@
 """
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
+import logging
 from typing import Any
 
 from homeassistant.components.number import (
@@ -21,6 +23,7 @@ from homeassistant.components.number import (
 )
 from homeassistant.const import EntityCategory, UnitOfElectricCurrent, UnitOfTime
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -28,13 +31,18 @@ from . import ViarisConfigEntry, ViarisEntityDescription
 from .const import (
     CONF_RT_PERIOD,
     CONF_RT_TIMEOUT,
+    CURRENT_CHECK_ATTEMPTS,
+    CURRENT_CHECK_SECONDS,
     CURRENT_LIMIT_CONN1_KEY,
     CURRENT_LIMIT_CONN2_KEY,
+    DEFAULT_CURRENT_MA,
     PERIOD_RT_KEY,
     TIMEOUT_RT_KEY,
 )
 from .entity import ViarisEntity
 from .hub import ViarisHub, signal_update
+
+_LOGGER = logging.getLogger(__name__)
 
 MIN_CURRENT = 6
 MAX_CURRENT = 32
@@ -130,6 +138,7 @@ class ViarisCurrentLimit(ViarisEntity, RestoreNumber):
         """Initialize."""
         super().__init__(hub, description)
         self._attr_native_value = None
+        self._check: asyncio.Task[None] | None = None
 
     @property
     def available(self) -> bool:
@@ -141,7 +150,17 @@ class ViarisCurrentLimit(ViarisEntity, RestoreNumber):
         if (last := await self.async_get_last_number_data()) is not None:
             if last.native_value is not None and last.native_value >= MIN_CURRENT:
                 self._attr_native_value = last.native_value
+        # Before the first frame is read, which could bring the charger default
+        self._start_check()
+        self.async_on_remove(self._cancel_check)
         await super().async_added_to_hass()
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass,
+                signal_update(self.hub.serial, "online"),
+                self._start_check,
+            )
+        )
         self.async_on_remove(
             async_dispatcher_connect(
                 self.hass,
@@ -162,6 +181,54 @@ class ViarisCurrentLimit(ViarisEntity, RestoreNumber):
             )
 
     @callback
+    def _start_check(self) -> None:
+        """Data starts to flow: was the charger restarted meanwhile?
+
+        A restart while Home Assistant (or the broker) is down is not
+        announced later, and the charger would stay at 32 A.
+        """
+        self._cancel_check()
+        if self.hub.host and self._attr_native_value is not None:
+            self._check = self.hub.entry.async_create_background_task(
+                self.hass,
+                self._async_check_current(self._attr_native_value),
+                f"viaris current check {self.entity_id}",
+            )
+
+    @callback
+    def _cancel_check(self) -> None:
+        if self._check is not None:
+            self._check.cancel()
+            self._check = None
+
+    async def _async_check_current(self, wanted: float) -> None:
+        """Compare the value set on the charger with the one shown here."""
+        connector = self.entity_description.connector or 1
+        found: int | None = None
+        for attempt in range(CURRENT_CHECK_ATTEMPTS):
+            if attempt:
+                await asyncio.sleep(CURRENT_CHECK_SECONDS)
+            try:
+                found = await self.hub.async_get_set_current(connector)
+            except HomeAssistantError as err:
+                # The web server starts later than MQTT
+                _LOGGER.debug("Cannot read the current setting: %s", err)
+                continue
+            break
+        if found is None or found == round(wanted * 1000):
+            return
+        if found == DEFAULT_CURRENT_MA:
+            _LOGGER.warning(
+                "%s is at its default current (32 A) after a restart: setting %s A again",
+                self.hub.serial, wanted,
+            )
+            await self.hub.async_set_current(connector, wanted)
+        elif found >= MIN_CURRENT * 1000:
+            # Changed from the app or the web page while we were not listening
+            self._attr_native_value = round(found / 1000, 1)
+            self.async_write_ha_state()
+
+    @callback
     def _update_from_hub(self) -> None:
         """Show the current *set* on the charger.
 
@@ -170,6 +237,8 @@ class ViarisCurrentLimit(ViarisEntity, RestoreNumber):
         it only when the charger is not limiting, so the value set from Home
         Assistant (or the app) is not overwritten by a temporary limit.
         """
+        if self._check is not None and not self._check.done():
+            return
         connector = self.entity_description.connector or 1
         element = self.hub.connector(connector)
         if element is None:
@@ -188,6 +257,7 @@ class ViarisCurrentLimit(ViarisEntity, RestoreNumber):
 
     async def async_set_native_value(self, value: float) -> None:
         """Send the new current limit."""
+        self._cancel_check()
         await self.hub.async_set_current(self.entity_description.connector or 1, value)
         self._attr_native_value = value
         self.async_write_ha_state()
