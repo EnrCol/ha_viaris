@@ -14,6 +14,7 @@ import logging
 import time
 from typing import Any
 
+import aiohttp
 from homeassistant.components import mqtt
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
@@ -40,6 +41,7 @@ from .const import (
     MODEL_COMBIPLUS,
     MODEL_UNI,
     RT_STALE_MIN_SECONDS,
+    SCHUKO_LOAD_STATE,
     SERIAL_PREFIX_UNI,
 )
 
@@ -479,6 +481,49 @@ class ViarisHub:
             )
         await self.async_http("PUT", "modules/modulator", cfg)
 
+    async def async_get_set_current(self, index: int) -> int | None:
+        """Read the current set on a connector, in mA.
+
+        The real-time frame cannot tell it: ``now.assignment`` is 0 while the
+        connector is idle.
+        """
+        elements = await self.async_http("GET", "elements?level=stat")
+        for element in elements if isinstance(elements, list) else []:
+            if element.get("name") == self.connector_names[index - 1]:
+                try:
+                    return int(element["data"]["stat"]["ampacitySmCh"])
+                except (KeyError, TypeError, ValueError):
+                    return None
+        return None
+
+    async def async_reboot(self) -> None:
+        """Restart the charger; refused unless it is known to be idle.
+
+        The same address also does a factory reset with another ``type``:
+        never make it configurable.
+        """
+        for index in (1, 2) if self.has_connector2 else (1,):
+            state = self.connector_state(index) if self.rt_fresh else None
+            if state is None:
+                raise HomeAssistantError(
+                    "The charger state is unknown: restart it by switching its "
+                    "power off and on"
+                )
+            if state in BUSY_STATES or state == SCHUKO_LOAD_STATE:
+                raise HomeAssistantError(
+                    "Restart the charger with no charging session running"
+                )
+        try:
+            await self.async_http("POST", "reset/sys", {"timeout": 1000, "type": "hard"})
+        except HomeAssistantError as err:
+            cause = err.__cause__
+            if isinstance(cause, aiohttp.ClientConnectorError) or not isinstance(
+                cause, (aiohttp.ServerDisconnectedError, aiohttp.ClientOSError)
+            ):
+                raise
+            # The request was sent and the charger went down before answering
+            _LOGGER.debug("%s closed the connection while restarting", self.serial)
+
     # ------------------------------------------------------------------
     # MQTT callbacks
     # ------------------------------------------------------------------
@@ -507,6 +552,9 @@ class ViarisHub:
         self._rt_message = parsed
         self.rt = self._corrected_rt(parsed)
         self._last_rt = time.monotonic()
+        if not self._was_fresh:
+            # Before "rt": see ViarisCurrentLimit
+            async_dispatcher_send(self.hass, signal_update(self.serial, "online"))
         self._was_fresh = True
         async_dispatcher_send(self.hass, signal_update(self.serial, "rt"))
 

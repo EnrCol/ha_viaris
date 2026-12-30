@@ -1,4 +1,4 @@
-"""Button for Viaris: re-send the real-time stream request."""
+"""Buttons for Viaris: refresh the data and restart the charger."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -13,7 +13,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import ViarisConfigEntry, ViarisEntityDescription
-from .const import SEND_CFG_RT
+from .const import REBOOT_KEY, SEND_CFG_RT
 from .entity import ViarisEntity
 
 
@@ -33,15 +33,25 @@ BUTTONS: tuple[ViarisButtonEntityDescription, ...] = (
     ),
 )
 
+REBOOT = ViarisButtonEntityDescription(
+    key=REBOOT_KEY,
+    translation_key="reboot",
+    device_class=ButtonDeviceClass.RESTART,
+    entity_category=EntityCategory.CONFIG,
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ViarisConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up the button."""
+    """Set up the buttons; restarting needs the charger web address."""
     hub = entry.runtime_data
-    async_add_entities(ViarisButton(hub, d) for d in BUTTONS)
+    entities: list[ViarisEntity] = [ViarisButton(hub, d) for d in BUTTONS]
+    if hub.host:
+        entities.append(ViarisRebootButton(hub, REBOOT))
+    async_add_entities(entities)
 
 
 class ViarisButton(ViarisEntity, ButtonEntity):
@@ -53,3 +63,13 @@ class ViarisButton(ViarisEntity, ButtonEntity):
         """Send the real-time configuration."""
         await self.hub.async_request_rt()
         await self.hub.async_request_static_data()
+
+
+class ViarisRebootButton(ViarisEntity, ButtonEntity):
+    """Restart the charger through its local web API."""
+
+    entity_description: ViarisButtonEntityDescription
+
+    async def async_press(self) -> None:
+        """Restart the charger; refused while a session is running."""
+        await self.hub.async_reboot()

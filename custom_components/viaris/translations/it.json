@@ -255,6 +255,9 @@
     "button": {
       "send_cfg_rt": {
         "name": "Aggiorna dati"
+      },
+      "reboot": {
+        "name": "Riavvia wallbox"
       }
     },
     "select": {
@@ -272,7 +275,7 @@
     "step": {
       "init": {
         "title": "Opzioni Viaris",
-        "description": "Facoltativo. L'indirizzo web della wallbox attiva il selettore delle fasi (API web locale, stessa rete). La soglia è la potenza sotto cui, in modalità Automatica, la wallbox resta in monofase.",
+        "description": "Facoltativo. L'indirizzo web della wallbox attiva il selettore delle fasi, il pulsante di riavvio e il controllo della corrente impostata (API web locale, stessa rete). La soglia è la potenza sotto cui, in modalità Automatica, la wallbox resta in monofase.",
         "data": {
           "host": "Indirizzo web della wallbox (IP)",
           "phase_threshold_w": "Soglia monofase/trifase (W)"

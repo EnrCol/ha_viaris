@@ -23,7 +23,8 @@ integration without breaking automations or dashboards, and fixes several proble
 - **The start/stop switch shows the real charging state** instead of an optimistic value that went back to
   *unknown* after every restart.
 - **The current setting shows the value set on the charger**, survives restarts and is sent again after a
-  charger reboot (the charger otherwise restarts at 32 A).
+  charger reboot (the charger otherwise restarts at 32 A). With the charger web address it is also checked when
+  data starts to flow: a charger back at 32 A gets the value again, any other value is shown as it is.
 - Setup waits for the charger and retries if it does not answer. While waiting, the boot request is sent
   again every 3 s, so an answer lost during Home Assistant startup no longer delays setup by 20 s.
 
@@ -60,7 +61,7 @@ Replacing the original integration: remove the old files, install this fork in t
 
 | Option | Meaning |
 | ------ | ------- |
-| Charger web address (IP) | Optional. Enables the phase mode selector (local web API, same network as Home Assistant). |
+| Charger web address (IP) | Optional. Enables the phase mode selector, the restart button and the check of the current setting (local web API, same network as Home Assistant). |
 | Single/three-phase threshold (W) | Power below which the charger stays single-phase in *Automatic* mode (1400–7360 W, default 5000 W). |
 
 The real-time period and timeout are set with the *Real-time period* / *Real-time timeout* entities
@@ -78,6 +79,7 @@ English ones; Italian names are used when Home Assistant is in Italian.
 | Current setting connector 1 / 2 | number | 6–32 A, value set on the charger. |
 | Phase mode | select | Only with the charger web address. See below. |
 | Refresh data | button | Asks again for the real-time stream and the charger data. |
+| Restart charger | button | Only with the charger web address. Refused while a session is running or when the charger state is unknown. |
 | Real-time period / timeout | number | Configuration. |
 
 ### Charging and grid (real time)
@@ -135,6 +137,8 @@ happens. Automations only need to choose the current setting; the charger protec
 
 - The phase mode semantics (Three-phase only = switching off; Single-phase only = 7360 W threshold) are
   verified on the charger configuration, not yet across many charging sessions.
+- The restart button uses the charger web API (`reset/sys`, type `hard`), found in the web interface of firmware
+  7.7.34 and not tried on a real charger yet. It may not clear every fault that switching the power off clears.
 - After writing the phase mode the selector keeps the new value for 2 minutes without re-reading the charger.
 - Tested on a VIARIS UNI, firmware 7.7.34, Home Assistant 2026.11. COMBIPLUS support is inherited from the
   original code and not tested on a real device.
